@@ -1,0 +1,24 @@
+{
+  "configurations": [
+    {
+      "type": "swift",
+      "request": "launch",
+      "args": [],
+      "cwd": "${workspaceFolder:app mac}",
+      "name": "Debug ClipboardManager",
+      "target": "ClipboardManager",
+      "configuration": "debug",
+      "preLaunchTask": "swift: Build Debug ClipboardManager"
+    },
+    {
+      "type": "swift",
+      "request": "launch",
+      "args": [],
+      "cwd": "${workspaceFolder:app mac}",
+      "name": "Release ClipboardManager",
+      "target": "ClipboardManager",
+      "configuration": "release",
+      "preLaunchTask": "swift: Build Release ClipboardManager"
+    }
+  ]
+}
