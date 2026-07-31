@@ -85,6 +85,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         popover.behavior = .transient // Se cierra automáticamente al hacer clic en otra parte de la pantalla
         popover.contentSize = NSSize(width: 450, height: 550)
         popover.appearance = NSAppearance(named: .vibrantDark) // Fuerza el efecto cristal oscuro nativo de macOS
+        popover.setValue(true, forKey: "shouldHideAnchor") // Oculta la flecha deformada
         
         // Configurar el icono permanente en la barra de menús
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)

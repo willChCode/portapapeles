@@ -17,7 +17,16 @@ let package = Package(
                 "GUIDE.md",
                 "Package.swift",
                 "build_app.sh",
-                "ClipboardManager.app"
+                "ClipboardManager.app",
+                "MyIcon.iconset",
+                "AppIcon.icns",
+                "ContentView_backup.swift",
+                "output.txt",
+                "test_panel2",
+                "test_panel2.swift",
+                "test_panel3",
+                "test_panel3.swift",
+                "test_scroll_interceptor.swift"
             ],
             sources: [
                 "Shortcut.swift",

@@ -276,7 +276,7 @@ public struct SettingsView: View {
                         .foregroundStyle(.primary)
                     
                     ShortcutRecorderView(shortcut: $openShortcut)
-                        .onChange(of: openShortcut) { newValue in
+                        .onChange(of: openShortcut) { _, newValue in
                             if let newValue = newValue, let data = try? JSONEncoder().encode(newValue) {
                                 customOpenShortcutData = data
                             } else {
@@ -294,7 +294,7 @@ public struct SettingsView: View {
                         .foregroundStyle(.primary)
                     
                     ShortcutRecorderView(shortcut: $favoriteShortcut)
-                        .onChange(of: favoriteShortcut) { newValue in
+                        .onChange(of: favoriteShortcut) { _, newValue in
                             if let newValue = newValue, let data = try? JSONEncoder().encode(newValue) {
                                 customFavoriteShortcutData = data
                             } else {
@@ -312,7 +312,7 @@ public struct SettingsView: View {
                         .foregroundStyle(.primary)
                     
                     ShortcutRecorderView(shortcut: $previewShortcut)
-                        .onChange(of: previewShortcut) { newValue in
+                        .onChange(of: previewShortcut) { _, newValue in
                             if let newValue = newValue, let data = try? JSONEncoder().encode(newValue) {
                                 customPreviewShortcutData = data
                             } else {
@@ -330,7 +330,7 @@ public struct SettingsView: View {
                         .foregroundStyle(.primary)
                     
                     ShortcutRecorderView(shortcut: $clearShortcut)
-                        .onChange(of: clearShortcut) { newValue in
+                        .onChange(of: clearShortcut) { _, newValue in
                             if let newValue = newValue, let data = try? JSONEncoder().encode(newValue) {
                                 customClearShortcutData = data
                             } else {

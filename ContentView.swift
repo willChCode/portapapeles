@@ -35,7 +35,6 @@ public struct ContentView: View {
     // Consulta reactiva a la base de datos de SwiftData (ordenada por fecha descendente)
     @Query(sort: \ClipboardItem.timestamp, order: .reverse)
     private var allItems: [ClipboardItem]
-    
     @State private var viewModel = ClipboardViewModel()
     
     // Timer para refrescar los textos relativos de tiempo cada 30 segundos
@@ -124,9 +123,9 @@ public struct ContentView: View {
                     }
                     .background(
                         GeometryReader { geo in
-                            Color.clear.onChange(of: geo.frame(in: .global).minY) { _ in
-                                if hoverState.previewItemId != nil { hoverState.previewItemId = nil }
-                                if hoverState.favoritesPopoverItemId != nil { hoverState.favoritesPopoverItemId = nil }
+                            Color.clear.onChange(of: geo.frame(in: .global).minY) { _, _ in
+                                if hoverState.previewItemId != nil { CustomFloatingPanelManager.shared.hideAll() }
+                                if hoverState.favoritesPopoverItemId != nil { CustomFloatingPanelManager.shared.hideAll() }
                             }
                         }
                     )
@@ -290,6 +289,9 @@ public struct ContentView: View {
                 await ClipboardMonitorService.shared.clearHistory(preserveFavorites: false)
             }
         }
+        .onReceive(NotificationCenter.default.publisher(for: NSPopover.willCloseNotification)) { _ in
+            CustomFloatingPanelManager.shared.hideAll()
+        }
         .onReceive(NotificationCenter.default.publisher(for: NSNotification.Name("DeleteItem"))) { notification in
             if let itemId = notification.object as? PersistentIdentifier {
                 if let item = allItems.first(where: { $0.id == itemId }) {
@@ -445,7 +447,7 @@ struct ClipboardRowView: View {
                 Divider()
                 
                 Button(action: { 
-                    if hoverState.favoritesPopoverItemId == item.id { hoverState.favoritesPopoverItemId = nil } else { hoverState.favoritesPopoverItemId = item.id } 
+                    if CustomFloatingPanelManager.shared.activeFavoritesItemId == item.id { CustomFloatingPanelManager.shared.hideAll() } else { CustomFloatingPanelManager.shared.showFavorites(for: item, appTheme: appTheme, onToggleFavorite: { onToggleFavorite?() }, onSetFolder: { f in onSetFolder?(f) }, onRequestNewFolder: { onRequestNewFolder?() }, availableFolders: availableFolders) } 
                 }) {
                     Label("Organizar Favoritos / Carpeta", systemImage: "star.fill")
                 }
@@ -455,7 +457,7 @@ struct ClipboardRowView: View {
             HStack(spacing: 7) {
                 // Icono del ojo (Outline blanco sin fondo)
                 if isHovered {
-                    Button(action: { hoverState.previewItemId = item.id }) {
+                    Button(action: { CustomFloatingPanelManager.shared.showPreview(for: item, appTheme: appTheme) }) {
                         Image(systemName: "eye")
                             .font(.system(size: 13, weight: .semibold))
                             .foregroundStyle(.primary)
@@ -467,7 +469,7 @@ struct ClipboardRowView: View {
                 // Botón de Estrella / Favorito (Abre Popover adjunto a la fila como Imagen 2/3)
                 if isHovered || item.isFavorite {
                     Button(action: {
-                        if hoverState.favoritesPopoverItemId == item.id { hoverState.favoritesPopoverItemId = nil } else { hoverState.favoritesPopoverItemId = item.id }
+                        if CustomFloatingPanelManager.shared.activeFavoritesItemId == item.id { CustomFloatingPanelManager.shared.hideAll() } else { CustomFloatingPanelManager.shared.showFavorites(for: item, appTheme: appTheme, onToggleFavorite: { onToggleFavorite?() }, onSetFolder: { f in onSetFolder?(f) }, onRequestNewFolder: { onRequestNewFolder?() }, availableFolders: availableFolders) }
                     }) {
                         Image(systemName: item.isFavorite ? "star.fill" : "star")
                             .font(.system(size: 13, weight: .semibold))
@@ -479,112 +481,6 @@ struct ClipboardRowView: View {
             }
             .padding(.trailing, 16)
             
-            // Ancla transparente en el borde derecho exterior de la fila (después del recuadro azul)
-            Color.clear
-                .frame(width: 1, height: 1)
-                .popover(isPresented: Binding(
-                    get: { hoverState.favoritesPopoverItemId == item.id },
-                    set: { if !$0 && hoverState.favoritesPopoverItemId == item.id { hoverState.favoritesPopoverItemId = nil } else if $0 { hoverState.favoritesPopoverItemId = item.id } }
-                ), arrowEdge: .trailing) {
-                    VStack(alignment: .leading, spacing: 12) {
-                        // Acción principal de Favorito
-                        Button(action: {
-                            onToggleFavorite?()
-                            hoverState.favoritesPopoverItemId = nil
-                        }) {
-                            HStack(spacing: 8) {
-                                Image(systemName: item.isFavorite ? "star.slash.fill" : "star.fill")
-                                    .font(.system(size: 13, weight: .bold))
-                                Text(item.isFavorite ? "Quitar de Favoritos" : "Marcar como Favorito")
-                                    .font(.system(size: 13, weight: .bold))
-                            }
-                            .foregroundStyle(item.isFavorite ? Color.red : Color.primary)
-                        }
-                        .buttonStyle(.plain)
-                        
-                        Divider()
-                            .opacity(0.6)
-                        
-                        Text("Mover a Carpeta")
-                            .font(.system(size: 11, weight: .medium))
-                            .foregroundStyle(.secondary)
-                        
-                        // Lista de carpetas estilo píldoras suaves
-                        VStack(spacing: 5) {
-                            let available = ["WhatsApp", "Ventas", "General"] + availableFolders.filter { $0 != "WhatsApp" && $0 != "Ventas" && $0 != "General" }
-                            
-                            ForEach(available, id: \.self) { folderName in
-                                Button(action: {
-                                    if !item.isFavorite {
-                                        onToggleFavorite?()
-                                    }
-                                    onSetFolder?(folderName)
-                                    hoverState.favoritesPopoverItemId = nil
-                                }) {
-                                    HStack(spacing: 8) {
-                                        Image(systemName: folderName == "WhatsApp" ? "message.fill" : (folderName == "Ventas" ? "dollarsign.circle.fill" : "folder.fill"))
-                                            .font(.system(size: 13))
-                                            .foregroundStyle(item.folderName == folderName ? Color.accentColor : Color.primary.opacity(0.6))
-                                        
-                                        Text(folderName)
-                                            .font(.system(size: 12, weight: item.folderName == folderName ? .bold : .medium))
-                                            .foregroundStyle(.primary)
-                                        
-                                        Spacer()
-                                        
-                                        if item.folderName == folderName {
-                                            Image(systemName: "checkmark")
-                                                .font(.system(size: 11, weight: .bold))
-                                                .foregroundStyle(Color.accentColor)
-                                        }
-                                    }
-                                    .padding(.horizontal, 10)
-                                    .padding(.vertical, 6)
-                                    .background(
-                                        RoundedRectangle(cornerRadius: 8)
-                                            .fill(item.folderName == folderName ? Color.accentColor.opacity(0.15) : Color.primary.opacity(0.06))
-                                    )
-                                }
-                                .buttonStyle(.plain)
-                            }
-                        }
-                        
-                        Divider()
-                            .opacity(0.6)
-                        
-                        // Botón para crear nueva carpeta
-                        Button(action: {
-                            hoverState.favoritesPopoverItemId = nil
-                            onRequestNewFolder?()
-                        }) {
-                            HStack(spacing: 8) {
-                                Image(systemName: "plus.circle.fill")
-                                    .font(.system(size: 13, weight: .bold))
-                                    .foregroundStyle(Color.accentColor)
-                                Text("Nueva Carpeta...")
-                                    .font(.system(size: 13, weight: .bold))
-                                    .foregroundStyle(Color.accentColor)
-                            }
-                        }
-                        .buttonStyle(.plain)
-                    }
-                    .padding(14)
-                    .frame(width: 280)
-                    .background(
-                        GlobalShortcutHandlers(hoverState: hoverState)
-                    )
-                    .preferredColorScheme(appTheme == "light" ? .light : .dark)
-                    .presentationBackground {
-                        Group {
-                            if appTheme == "light" {
-                                Color.clear
-                            } else {
-                                VisualEffectView(material: .hudWindow, blendingMode: .behindWindow)
-                            }
-                        }
-                        .clipShape(RoundedRectangle(cornerRadius: 12))
-                    }
-                }
         }
         .onHover { hovering in
             isHovered = hovering
@@ -595,62 +491,29 @@ struct ClipboardRowView: View {
             }
         }
         .onDisappear {
-            if hoverState.previewItemId == item.id {
-                hoverState.previewItemId = nil
+            if CustomFloatingPanelManager.shared.activePreviewItemId == item.id {
+                CustomFloatingPanelManager.shared.hideAll()
             }
-            if hoverState.favoritesPopoverItemId == item.id {
-                hoverState.favoritesPopoverItemId = nil
+            if CustomFloatingPanelManager.shared.activeFavoritesItemId == item.id {
+                CustomFloatingPanelManager.shared.hideAll()
             }
         }
-        .popover(isPresented: Binding(
-            get: { hoverState.previewItemId == item.id },
-            set: { if !$0 && hoverState.previewItemId == item.id { hoverState.previewItemId = nil } else if $0 { hoverState.previewItemId = item.id } }
-        ), arrowEdge: .leading) {
-            ZStack(alignment: .topTrailing) {
-                VStack {
-                    if item.type == .image, let data = item.imageData, let nsImage = NSImage(data: data) {
-                        Image(nsImage: nsImage)
-                            .resizable()
-                            .aspectRatio(contentMode: .fit)
-                            .frame(minWidth: 350, maxWidth: 600, minHeight: 250, maxHeight: 600)
-                            .cornerRadius(10)
-                    } else {
-                        ScrollView {
-                            Text(item.content)
-                                .font(.system(.body, design: item.type == .code ? .monospaced : .default))
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                        }
-                        .frame(minWidth: 350, maxWidth: 500, minHeight: 200, maxHeight: 500)
-                    }
+        .onReceive(NotificationCenter.default.publisher(for: NSNotification.Name("TogglePreview"))) { notification in
+            if let targetId = notification.object as? SwiftData.PersistentIdentifier, targetId == item.id {
+                if CustomFloatingPanelManager.shared.activePreviewItemId == item.id {
+                    CustomFloatingPanelManager.shared.hideAll()
+                } else {
+                    CustomFloatingPanelManager.shared.showPreview(for: item, appTheme: appTheme)
                 }
-                .padding(16)
-                
-                Button(action: { hoverState.previewItemId = nil }) {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 11, weight: .bold))
-                        .foregroundStyle(.white)
-                        .padding(6)
-                        .background(Circle().fill(Color.black.opacity(0.65)))
-                        .overlay(Circle().stroke(Color.white.opacity(0.2), lineWidth: 1))
-                        .shadow(color: .black.opacity(0.5), radius: 4, x: 0, y: 2)
-                }
-                .buttonStyle(.plain)
-                .padding(.top, 18)
-                .padding(.trailing, 18)
             }
-            .background(
-                GlobalShortcutHandlers(hoverState: hoverState)
-            )
-            .preferredColorScheme(appTheme == "light" ? .light : .dark)
-            .presentationBackground {
-                Group {
-                    if appTheme == "light" {
-                        Color.clear
-                    } else {
-                        VisualEffectView(material: .hudWindow, blendingMode: .behindWindow)
-                    }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSNotification.Name("ToggleFavorites"))) { notification in
+            if let targetId = notification.object as? SwiftData.PersistentIdentifier, targetId == item.id {
+                if CustomFloatingPanelManager.shared.activeFavoritesItemId == item.id {
+                    CustomFloatingPanelManager.shared.hideAll()
+                } else {
+                    CustomFloatingPanelManager.shared.showFavorites(for: item, appTheme: appTheme, onToggleFavorite: { onToggleFavorite?() }, onSetFolder: { f in onSetFolder?(f) }, onRequestNewFolder: { onRequestNewFolder?() }, availableFolders: availableFolders)
                 }
-                .clipShape(RoundedRectangle(cornerRadius: 12))
             }
         }
     }
@@ -710,13 +573,25 @@ struct GlobalShortcutHandlers: View {
     
     @AppStorage("customFavoriteShortcut") private var customFavoriteShortcutData: Data = Data()
     @AppStorage("customPreviewShortcut") private var customPreviewShortcutData: Data = Data()
+    @State private var scrollMonitor: Any? = nil
     
     var body: some View {
         Group {
             Color.clear
         }
         .onAppear {
+            scrollMonitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { event in
+                if CustomFloatingPanelManager.shared.previewPanel != nil || CustomFloatingPanelManager.shared.favoritesPanel != nil {
+                    CustomFloatingPanelManager.shared.hideAll()
+                }
+                return event
+            }
             NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+                // ONLY intercept if the main popover is active (not Settings)
+                if let keyWindow = NSApp.keyWindow, keyWindow.title == "Ajustes" || keyWindow.title == "Settings" || keyWindow.identifier?.rawValue.contains("Settings") == true {
+                    return event
+                }
+                
                 var favoriteShortcut = Shortcut(keyCode: 3, modifiers: 1048576) // Cmd+F
                 if let decoded = try? JSONDecoder().decode(Shortcut.self, from: customFavoriteShortcutData) {
                     favoriteShortcut = decoded
@@ -739,8 +614,8 @@ struct GlobalShortcutHandlers: View {
                 if keyCode == clearShortcut.keyCode && modifiers.rawValue == clearShortcut.modifiers {
                     if let hovered = GlobalState.hoveredItemId {
                         NotificationCenter.default.post(name: NSNotification.Name("DeleteItem"), object: hovered)
-                        hoverState.previewItemId = nil
-                        hoverState.favoritesPopoverItemId = nil
+                        CustomFloatingPanelManager.shared.hideAll()
+                        CustomFloatingPanelManager.shared.hideAll()
                     } else {
                         NotificationCenter.default.post(name: NSNotification.Name("ClearHistory"), object: nil)
                     }
@@ -750,52 +625,18 @@ struct GlobalShortcutHandlers: View {
                 // Favorito
                 if keyCode == favoriteShortcut.keyCode && modifiers.rawValue == favoriteShortcut.modifiers {
                     if let hovered = GlobalState.hoveredItemId {
-                        let wasAnythingOpen = (hoverState.previewItemId != nil || hoverState.favoritesPopoverItemId != nil)
-                        
-                        if hoverState.favoritesPopoverItemId == hovered {
-                            hoverState.previewItemId = nil
-                            hoverState.favoritesPopoverItemId = nil
-                        } else {
-                            hoverState.previewItemId = nil
-                            hoverState.favoritesPopoverItemId = nil
-                            
-                            if wasAnythingOpen {
-                                DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
-                                    hoverState.favoritesPopoverItemId = hovered
-                                }
-                            } else {
-                                hoverState.favoritesPopoverItemId = hovered
-                            }
-                        }
+                        NotificationCenter.default.post(name: NSNotification.Name("ToggleFavorites"), object: hovered)
                     } else {
-                        hoverState.previewItemId = nil
-                        hoverState.favoritesPopoverItemId = nil
+                        CustomFloatingPanelManager.shared.hideAll()
                     }
                     return nil // Consume event
                 }
                 
                 if keyCode == previewShortcut.keyCode && modifiers.rawValue == previewShortcut.modifiers {
                     if let hovered = GlobalState.hoveredItemId {
-                        let wasAnythingOpen = (hoverState.previewItemId != nil || hoverState.favoritesPopoverItemId != nil)
-                        
-                        if hoverState.previewItemId == hovered {
-                            hoverState.previewItemId = nil
-                            hoverState.favoritesPopoverItemId = nil
-                        } else {
-                            hoverState.previewItemId = nil
-                            hoverState.favoritesPopoverItemId = nil
-                            
-                            if wasAnythingOpen {
-                                DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
-                                    hoverState.previewItemId = hovered
-                                }
-                            } else {
-                                hoverState.previewItemId = hovered
-                            }
-                        }
+                        NotificationCenter.default.post(name: NSNotification.Name("TogglePreview"), object: hovered)
                     } else {
-                        hoverState.previewItemId = nil
-                        hoverState.favoritesPopoverItemId = nil
+                        CustomFloatingPanelManager.shared.hideAll()
                     }
                     return nil // Consume event
                 }
@@ -803,5 +644,134 @@ struct GlobalShortcutHandlers: View {
                 return event
             }
         }
+    }
+}
+
+import AppKit
+
+class ScrollInterceptor {
+    static let shared = ScrollInterceptor()
+    private var isConsuming = false
+    private var lastEventTime: TimeInterval = 0
+    func shouldConsume(event: NSEvent, popoverIsOpen: Bool) -> Bool {
+        let currentTime = Date().timeIntervalSince1970
+        if event.phase == .began || event.phase == .mayBegin || (currentTime - lastEventTime > 0.08) {
+            isConsuming = false
+        }
+        lastEventTime = currentTime
+        if popoverIsOpen {
+            isConsuming = true
+        }
+        return isConsuming
+    }
+}
+
+class CustomFloatingPanelManager: ObservableObject {
+    static let shared = CustomFloatingPanelManager()
+    var previewPanel: NSPanel?
+    var favoritesPanel: NSPanel?
+    @Published var activePreviewItemId: SwiftData.PersistentIdentifier?
+    @Published var activeFavoritesItemId: SwiftData.PersistentIdentifier?
+    
+    func showPreview(for item: ClipboardItem, appTheme: String) {
+        hideAll()
+        activePreviewItemId = item.id
+        let hostingView = NSHostingView(rootView: FloatingPreviewView(item: item, appTheme: appTheme))
+        hostingView.frame = NSRect(x: 0, y: 0, width: 350, height: 350)
+        let panel = createPanel(with: hostingView)
+        self.previewPanel = panel
+        positionAndShow(panel)
+    }
+    
+    func showFavorites(for item: ClipboardItem, appTheme: String, onToggleFavorite: @escaping () -> Void, onSetFolder: @escaping (String) -> Void, onRequestNewFolder: @escaping () -> Void, availableFolders: [String]) {
+        hideAll()
+        activeFavoritesItemId = item.id
+        let hostingView = NSHostingView(rootView: FloatingFavoritesView(item: item, appTheme: appTheme, onToggleFavorite: onToggleFavorite, onSetFolder: onSetFolder, onRequestNewFolder: onRequestNewFolder, availableFolders: availableFolders))
+        hostingView.frame = NSRect(x: 0, y: 0, width: 280, height: 260)
+        let panel = createPanel(with: hostingView)
+        self.favoritesPanel = panel
+        positionAndShow(panel)
+    }
+    
+    func hideAll() {
+        if let pPanel = previewPanel {
+            self.previewPanel = nil
+            NSAnimationContext.runAnimationGroup({ context in
+                context.duration = 0.15
+                pPanel.animator().alphaValue = 0.0
+            }, completionHandler: {
+                pPanel.close()
+            })
+            DispatchQueue.main.async { self.activePreviewItemId = nil }
+        }
+        if let fPanel = favoritesPanel {
+            self.favoritesPanel = nil
+            NSAnimationContext.runAnimationGroup({ context in
+                context.duration = 0.15
+                fPanel.animator().alphaValue = 0.0
+            }, completionHandler: {
+                fPanel.close()
+            })
+            DispatchQueue.main.async { self.activeFavoritesItemId = nil }
+        }
+    }
+    
+    private func createPanel(with view: NSView) -> NSPanel {
+        let panel = NSPanel(contentRect: view.bounds, styleMask: [.nonactivatingPanel, .borderless], backing: .buffered, defer: false)
+        panel.isFloatingPanel = true; panel.level = .popUpMenu; panel.collectionBehavior = [.transient, .ignoresCycle]
+        panel.backgroundColor = .clear; panel.hasShadow = true; panel.contentView = view
+        return panel
+    }
+    
+    private func positionAndShow(_ panel: NSPanel) {
+        guard let popover = AppDelegate.shared?.popover, let view = popover.contentViewController?.view, let window = view.window else { return }
+        var newOrigin = NSPoint(x: window.frame.maxX + 10, y: window.frame.maxY - panel.frame.height)
+        if let screen = window.screen, newOrigin.x + panel.frame.width > screen.visibleFrame.maxX {
+            newOrigin.x = window.frame.minX - panel.frame.width - 10
+        }
+        panel.setFrameOrigin(newOrigin); panel.makeKeyAndOrderFront(nil)
+    }
+}
+
+struct FloatingPreviewView: View {
+    let item: ClipboardItem
+    let appTheme: String
+    var body: some View {
+        ZStack(alignment: .topTrailing) {
+            VStack {
+                if item.type == .image, let data = item.imageData, let nsImage = NSImage(data: data) {
+                    Image(nsImage: nsImage).resizable().aspectRatio(contentMode: .fit).frame(maxWidth: 320, maxHeight: 320).clipShape(RoundedRectangle(cornerRadius: 8))
+                } else {
+                    ScrollView { Text(item.content).font(.system(size: 13, weight: .regular, design: .monospaced)).foregroundStyle(.primary).frame(maxWidth: .infinity, alignment: .leading).padding() }.frame(maxWidth: 320, maxHeight: 320)
+                }
+            }.padding(14).background(Group { if appTheme == "light" { Color.white } else { VisualEffectView(material: .hudWindow, blendingMode: .behindWindow) } }.clipShape(RoundedRectangle(cornerRadius: 12))).preferredColorScheme(appTheme == "light" ? .light : .dark)
+        }
+    }
+}
+
+struct FloatingFavoritesView: View {
+    let item: ClipboardItem
+    let appTheme: String
+    let onToggleFavorite: () -> Void; let onSetFolder: (String) -> Void; let onRequestNewFolder: () -> Void; let availableFolders: [String]
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Button(action: { onToggleFavorite(); CustomFloatingPanelManager.shared.hideAll() }) { HStack(spacing: 8) { Image(systemName: item.isFavorite ? "star.slash.fill" : "star.fill"); Text(item.isFavorite ? "Quitar de Favoritos" : "Marcar como Favorito") }.foregroundStyle(item.isFavorite ? Color.red : Color.primary) }.buttonStyle(.plain)
+            Divider().opacity(0.6)
+            Text("Mover a Carpeta").font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary)
+            VStack(spacing: 5) {
+                ForEach(["WhatsApp", "Ventas", "General"] + availableFolders.filter { $0 != "WhatsApp" && $0 != "Ventas" && $0 != "General" }, id: \.self) { folderName in
+                    Button(action: { if !item.isFavorite { onToggleFavorite() }; onSetFolder(folderName); CustomFloatingPanelManager.shared.hideAll() }) {
+                        HStack(spacing: 8) {
+                            Image(systemName: folderName == "WhatsApp" ? "message.fill" : (folderName == "Ventas" ? "dollarsign.circle.fill" : "folder.fill")).foregroundStyle(item.folderName == folderName ? Color.accentColor : Color.primary.opacity(0.6))
+                            Text(folderName).font(.system(size: 12, weight: item.folderName == folderName ? .bold : .medium)).foregroundStyle(.primary)
+                            Spacer()
+                            if item.folderName == folderName { Image(systemName: "checkmark").font(.system(size: 11, weight: .bold)).foregroundStyle(Color.accentColor) }
+                        }.padding(.horizontal, 10).padding(.vertical, 6).background(RoundedRectangle(cornerRadius: 8).fill(item.folderName == folderName ? Color.accentColor.opacity(0.15) : Color.primary.opacity(0.06)))
+                    }.buttonStyle(.plain)
+                }
+            }
+            Divider().opacity(0.6)
+            Button(action: { CustomFloatingPanelManager.shared.hideAll(); onRequestNewFolder() }) { HStack(spacing: 8) { Image(systemName: "plus.circle.fill"); Text("Nueva Carpeta...") }.foregroundStyle(Color.accentColor) }.buttonStyle(.plain)
+        }.padding(14).frame(width: 280).background(Group { if appTheme == "light" { Color.white } else { VisualEffectView(material: .hudWindow, blendingMode: .behindWindow) } }.clipShape(RoundedRectangle(cornerRadius: 12))).preferredColorScheme(appTheme == "light" ? .light : .dark)
     }
 }
