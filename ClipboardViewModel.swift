@@ -1,5 +1,6 @@
 import Cocoa
 import SwiftUI
+import SwiftData
 import Observation
 
 /// ViewModel responsivo para la interfaz del Administrador de Portapapeles.
@@ -23,6 +24,9 @@ public final class ClipboardViewModel {
     
     /// Texto ingresado en el buscador superior.
     public var searchText: String = ""
+    
+    /// Elementos seleccionados para pegado múltiple.
+    public var multiSelectedItems: [PersistentIdentifier] = []
     
     public init() {}
     
@@ -112,6 +116,96 @@ public final class ClipboardViewModel {
         // 3. Pegar automáticamente mediante simulación de eventos sintéticos si está habilitado
         if UserDefaults.standard.object(forKey: "autoPaste") == nil || UserDefaults.standard.bool(forKey: "autoPaste") {
             ClipboardMonitorService.shared.paste()
+        }
+    }
+    
+    /// Alterna la selección múltiple de un elemento.
+    @MainActor
+    public func toggleMultiSelection(for item: ClipboardItem) {
+        if let index = multiSelectedItems.firstIndex(of: item.id) {
+            multiSelectedItems.remove(at: index)
+        } else {
+            if multiSelectedItems.count < 10 {
+                multiSelectedItems.append(item.id)
+            }
+        }
+    }
+    
+    /// Pega todos los elementos seleccionados múltiplemente.
+    @MainActor
+    public func pasteMultiSelectedItems(allItems: [ClipboardItem]) {
+        guard !multiSelectedItems.isEmpty else { return }
+        
+        let itemsToPaste = multiSelectedItems.compactMap { id in allItems.first(where: { $0.id == id }) }
+        
+        multiSelectedItems.removeAll()
+        AppDelegate.shared?.closePopover()
+        NSApp.hide(nil)
+        
+        let autoPaste = UserDefaults.standard.object(forKey: "autoPaste") == nil || UserDefaults.standard.bool(forKey: "autoPaste")
+        
+        Task {
+            var currentTextGroup: [String] = []
+            
+            for item in itemsToPaste {
+                if let imageData = item.imageData {
+                    // Si hay textos acumulados, pegarlos primero
+                    if !currentTextGroup.isEmpty {
+                        await pasteTextGroup(currentTextGroup, autoPaste: autoPaste)
+                        currentTextGroup.removeAll()
+                    }
+                    // Pegar la imagen de forma secuencial
+                    await pasteImage(imageData, autoPaste: autoPaste)
+                } else {
+                    currentTextGroup.append(item.content)
+                }
+            }
+            
+            // Pegar cualquier texto sobrante
+            if !currentTextGroup.isEmpty {
+                await pasteTextGroup(currentTextGroup, autoPaste: autoPaste)
+            }
+        }
+    }
+    
+    @MainActor
+    private func pasteTextGroup(_ texts: [String], autoPaste: Bool) async {
+        let combined = texts.joined(separator: " ")
+        let pb = NSPasteboard.general
+        pb.clearContents()
+        pb.setString(combined, forType: .string)
+        ClipboardMonitorService.shared.changeCount = pb.changeCount
+        
+        if autoPaste {
+            ClipboardMonitorService.shared.paste()
+            try? await Task.sleep(nanoseconds: 100_000_000) // 200ms para asegurar que VS Code no pierda elementos
+        }
+    }
+    
+    @MainActor
+    private func pasteImage(_ imageData: Data, autoPaste: Bool) async {
+        let pb = NSPasteboard.general
+        pb.clearContents()
+        
+        let tempDir = URL(fileURLWithPath: NSTemporaryDirectory(), isDirectory: true)
+        let tempFile = tempDir.appendingPathComponent("Imagen_Copiada_\(UUID().uuidString).png")
+        do {
+            var finalData = imageData
+            if let bitmap = NSBitmapImageRep(data: imageData),
+               let pngData = bitmap.representation(using: .png, properties: [:]) {
+                finalData = pngData
+            }
+            try finalData.write(to: tempFile)
+            pb.writeObjects([tempFile as NSURL])
+        } catch {
+            pb.setData(imageData, forType: .tiff)
+        }
+        
+        ClipboardMonitorService.shared.changeCount = pb.changeCount
+        
+        if autoPaste {
+            ClipboardMonitorService.shared.paste()
+            try? await Task.sleep(nanoseconds: 100_000_000) // 200ms para asegurar que VS Code no pierda elementos
         }
     }
     

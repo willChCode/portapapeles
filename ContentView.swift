@@ -201,14 +201,69 @@ public struct ContentView: View {
                                         showNewFolderAlert = true
                                     }
                                 },
+                                isMultiSelected: viewModel.multiSelectedItems.contains(item.id),
                                 action: {
-                                    viewModel.selectItem(item)
+                                    if NSEvent.modifierFlags.contains(.command) || NSEvent.modifierFlags.contains(.shift) {
+                                        viewModel.toggleMultiSelection(for: item)
+                                    } else {
+                                        if !viewModel.multiSelectedItems.isEmpty {
+                                            viewModel.multiSelectedItems.removeAll()
+                                        }
+                                        viewModel.selectItem(item)
+                                    }
                                 },
                                 hoverState: hoverState
                             )
                         }
                     }
                 }
+            }
+            
+            // Barra flotante de pegado múltiple
+            if !viewModel.multiSelectedItems.isEmpty {
+                HStack {
+                    Text("\(viewModel.multiSelectedItems.count) elementos seleccionados")
+                        .font(.system(size: 13, weight: .medium))
+                    
+                    Spacer()
+                    
+                    Button(action: {
+                        withAnimation {
+                            viewModel.multiSelectedItems.removeAll()
+                        }
+                    }) {
+                        Text("Cancelar")
+                            .font(.system(size: 12))
+                    }
+                    .buttonStyle(.borderless)
+                    .onHover { isHovering in
+                        if isHovering { NSCursor.pointingHand.set() } else { NSCursor.arrow.set() }
+                    }
+                    
+                    Button(action: {
+                        viewModel.pasteMultiSelectedItems(allItems: allItems)
+                    }) {
+                        Text("Pegar")
+                            .font(.system(size: 13, weight: .bold))
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 6)
+                            .background(Color.accentColor)
+                            .foregroundStyle(.white)
+                            .cornerRadius(6)
+                    }
+                    .buttonStyle(.plain)
+                    .onHover { isHovering in
+                        if isHovering { NSCursor.pointingHand.set() } else { NSCursor.arrow.set() }
+                    }
+                }
+                .padding(12)
+                .background(Color(NSColor.controlBackgroundColor))
+                .cornerRadius(8)
+                .shadow(color: Color.black.opacity(0.1), radius: 3, x: 0, y: -1)
+                .padding(.horizontal, 16)
+                .padding(.top, 12) // Espaciado del ScrollView
+                .padding(.bottom, 0) // No hay espacio con el footer
+                .transition(.move(edge: .bottom).combined(with: .opacity))
             }
             
             // 3. Footer Minimalista (Estilo Header)
@@ -279,12 +334,9 @@ public struct ContentView: View {
                 }
                 .buttonStyle(.plain)
                 .help("Cerrar la aplicación")
-                .onHover { isHovering in
-                    if isHovering { NSCursor.pointingHand.set() } else { NSCursor.arrow.set() }
-                }
             }
             .padding(.horizontal, 16)
-            .padding(.top, 12)
+            .padding(.top, viewModel.multiSelectedItems.isEmpty ? 12 : 8)
             .padding(.bottom, 16)
         }
         .frame(width: 450, height: 550)
@@ -303,6 +355,20 @@ public struct ContentView: View {
         .background(
             GlobalShortcutHandlers(hoverState: hoverState)
         )
+        .onAppear {
+            NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+                if event.keyCode == 36 { // Enter
+                    if !viewModel.multiSelectedItems.isEmpty {
+                        viewModel.pasteMultiSelectedItems(allItems: allItems)
+                        return nil // Consumir
+                    } else if let hoveredId = GlobalState.hoveredItemId, let item = allItems.first(where: { $0.id == hoveredId }) {
+                        viewModel.selectItem(item)
+                        return nil // Consumir
+                    }
+                }
+                return event
+            }
+        }
         .onReceive(timeRefresher) { _ in
             refreshTrigger.toggle()
         }
@@ -423,6 +489,7 @@ struct ClipboardRowView: View {
     var onToggleFavorite: (() -> Void)? = nil
     var onSetFolder: ((String?) -> Void)? = nil
     var onRequestNewFolder: (() -> Void)? = nil
+    var isMultiSelected: Bool = false
     let action: () -> Void
     
     @ObservedObject var hoverState: HoverState
@@ -456,7 +523,7 @@ struct ClipboardRowView: View {
             .contentShape(Rectangle())
             .background(
                 Rectangle()
-                    .fill(isHovered ? Color.primary.opacity(0.12) : Color.clear)
+                    .fill(isMultiSelected ? Color.accentColor.opacity(0.25) : (isHovered ? Color.primary.opacity(0.12) : Color.clear))
             )
             .onTapGesture {
                 action()
@@ -703,7 +770,7 @@ class CustomFloatingPanelManager: ObservableObject {
         hideAll()
         activePreviewItemId = item.id
         let hostingView = NSHostingView(rootView: FloatingPreviewView(item: item, appTheme: appTheme))
-        hostingView.frame = NSRect(x: 0, y: 0, width: 350, height: 350)
+        hostingView.frame = NSRect(x: 0, y: 0, width: 500, height: 500)
         let panel = createPanel(with: hostingView)
         self.previewPanel = panel
         positionAndShow(panel)
@@ -766,9 +833,9 @@ struct FloatingPreviewView: View {
         ZStack(alignment: .topTrailing) {
             VStack {
                 if item.type == .image, let data = item.imageData, let nsImage = NSImage(data: data) {
-                    Image(nsImage: nsImage).resizable().aspectRatio(contentMode: .fit).frame(maxWidth: 320, maxHeight: 320).clipShape(RoundedRectangle(cornerRadius: 8))
+                    Image(nsImage: nsImage).resizable().aspectRatio(contentMode: .fit).frame(maxWidth: 480, maxHeight: 480).clipShape(RoundedRectangle(cornerRadius: 8))
                 } else {
-                    ScrollView { Text(item.content).font(.system(size: 13, weight: .regular, design: .monospaced)).foregroundStyle(.primary).frame(maxWidth: .infinity, alignment: .leading).padding() }.frame(maxWidth: 320, maxHeight: 320)
+                    ScrollView { Text(item.content).font(.system(size: 13, weight: .regular, design: .monospaced)).foregroundStyle(.primary).frame(maxWidth: .infinity, alignment: .leading).padding() }.frame(maxWidth: 480, maxHeight: 480)
                 }
             }.padding(14).background(Group { if appTheme == "light" { Color.white } else { VisualEffectView(material: .hudWindow, blendingMode: .behindWindow) } }.clipShape(RoundedRectangle(cornerRadius: 12))).preferredColorScheme(appTheme == "light" ? .light : .dark)
         }

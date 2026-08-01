@@ -115,7 +115,7 @@ public actor ClipboardModelActor {
 public final class ClipboardMonitorService {
     public static let shared = ClipboardMonitorService()
     
-    private var changeCount = NSPasteboard.general.changeCount
+    public var changeCount = NSPasteboard.general.changeCount
     private var monitoringTask: Task<Void, Never>?
     private var modelActor: ClipboardModelActor?
     
