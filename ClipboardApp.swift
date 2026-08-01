@@ -60,6 +60,13 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     }
     
     func applicationDidFinishLaunching(_ notification: Notification) {
+        // Solicitar permisos de Accesibilidad al iniciar para que funcione el pegado automático
+        let options = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
+        let isAccessibilityEnabled = AXIsProcessTrustedWithOptions(options)
+        if !isAccessibilityEnabled {
+            print("⚠️ Permisos de accesibilidad denegados. El pegado automático no funcionará hasta que se habiliten.")
+        }
+        
         // Inicializar SwiftData manualmente
         do {
             // Intentar crear el contenedor con configuración por defecto (persistente)
@@ -157,8 +164,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             popover.appearance = NSAppearance(named: theme == "light" ? .vibrantLight : .vibrantDark)
             
             if let button = statusItem?.button {
-                // Forzar que la aplicación tome foco para poder escribir en el buscador de inmediato
-                NSApp.activate(ignoringOtherApps: true)
+                // Intentamos darle foco al buscador sin activar completamente la app para no robar el cursor de otras apps
                 popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
                 popover.contentViewController?.view.window?.makeKey()
             }

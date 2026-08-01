@@ -107,10 +107,12 @@ public final class ClipboardViewModel {
         
         // 2. Cerrar el popover del menú de la barra de estado y retirar foco
         AppDelegate.shared?.closePopover()
-        NSApp.deactivate()
+        NSApp.hide(nil)
         
-        // 3. Pegar automáticamente mediante simulación de eventos sintéticos
-        ClipboardMonitorService.shared.paste()
+        // 3. Pegar automáticamente mediante simulación de eventos sintéticos si está habilitado
+        if UserDefaults.standard.object(forKey: "autoPaste") == nil || UserDefaults.standard.bool(forKey: "autoPaste") {
+            ClipboardMonitorService.shared.paste()
+        }
     }
     
     /// Elimina todo el historial del portapapeles en segundo plano.

@@ -54,6 +54,28 @@ public struct ContentView: View {
     public var body: some View {
         VStack(spacing: 0) {
             SearchBarView(text: $viewModel.searchText, selectedTab: $viewModel.selectedTab)
+                .alert("Nueva Carpeta", isPresented: $showNewFolderAlert) {
+                    TextField("Nombre de la carpeta", text: $newFolderName)
+                    Button("Cancelar", role: .cancel) {
+                        newFolderName = ""
+                        itemForFolderAssignment = nil
+                    }
+                    Button("Crear") {
+                        let folderName = newFolderName.trimmingCharacters(in: .whitespacesAndNewlines)
+                        if !folderName.isEmpty {
+                            if let item = itemForFolderAssignment {
+                                item.folderName = folderName
+                                try? modelContext.save()
+                                itemForFolderAssignment = nil
+                            } else {
+                                viewModel.selectedFolder = folderName
+                            }
+                        }
+                        newFolderName = ""
+                    }
+                } message: {
+                    Text("Introduce el nombre para la nueva carpeta.")
+                }
             
             // 1. Selector de Carpetas (Chips) sólo cuando estamos en Favoritos
             if viewModel.selectedTab == .favorites {
@@ -571,8 +593,7 @@ extension ContentView {
 struct GlobalShortcutHandlers: View {
     @ObservedObject var hoverState: HoverState
     
-    @AppStorage("customFavoriteShortcut") private var customFavoriteShortcutData: Data = Data()
-    @AppStorage("customPreviewShortcut") private var customPreviewShortcutData: Data = Data()
+    // (Las propiedades AppStorage fueron removidas porque se leen estáticamente en la clausura)
     @State private var scrollMonitor: Any? = nil
     
     var body: some View {
@@ -581,6 +602,11 @@ struct GlobalShortcutHandlers: View {
         }
         .onAppear {
             scrollMonitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { event in
+                if let window = event.window {
+                    if window == CustomFloatingPanelManager.shared.previewPanel || window == CustomFloatingPanelManager.shared.favoritesPanel {
+                        return event
+                    }
+                }
                 if CustomFloatingPanelManager.shared.previewPanel != nil || CustomFloatingPanelManager.shared.favoritesPanel != nil {
                     CustomFloatingPanelManager.shared.hideAll()
                 }
@@ -593,12 +619,12 @@ struct GlobalShortcutHandlers: View {
                 }
                 
                 var favoriteShortcut = Shortcut(keyCode: 3, modifiers: 1048576) // Cmd+F
-                if let decoded = try? JSONDecoder().decode(Shortcut.self, from: customFavoriteShortcutData) {
+                if let decoded = try? JSONDecoder().decode(Shortcut.self, from: UserDefaults.standard.data(forKey: "customFavoriteShortcut") ?? Data()) {
                     favoriteShortcut = decoded
                 }
                 
                 var previewShortcut = Shortcut(keyCode: 14, modifiers: 1048576) // Cmd+E
-                if let decoded = try? JSONDecoder().decode(Shortcut.self, from: customPreviewShortcutData) {
+                if let decoded = try? JSONDecoder().decode(Shortcut.self, from: UserDefaults.standard.data(forKey: "customPreviewShortcut") ?? Data()) {
                     previewShortcut = decoded
                 }
                 

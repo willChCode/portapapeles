@@ -197,30 +197,28 @@ public final class ClipboardMonitorService {
     /// Ejecutado en el MainActor para coordinar con el cierre de la ventana flotante.
     @MainActor
     public func paste() {
-        // Un delay de 150ms es óptimo en macOS para permitir que el popover del Menubar se oculte
-        // y el foco del cursor regrese a la aplicación en primer plano que el usuario estaba editando.
-        let workItem = DispatchWorkItem {
-            let source = CGEventSource(stateID: .combinedSessionState)
-            
-            // Código virtual key 9 = Tecla 'V' (ANSI)
-            guard let keyDown = CGEvent(keyboardEventSource: source, virtualKey: 0x09, keyDown: true) else {
-                print("⚠️ No se pudo crear evento KeyDown")
-                return
-            }
-            keyDown.flags = .maskCommand // Cmd + V
-            
-            guard let keyUp = CGEvent(keyboardEventSource: source, virtualKey: 0x09, keyDown: false) else {
-                print("⚠️ No se pudo crear evento KeyUp")
-                return
-            }
-            keyUp.flags = []
-            
-            // Publicar eventos en la sesión de ventanas actual
-            keyDown.post(tap: .cghidEventTap)
-            keyUp.post(tap: .cghidEventTap)
-        }
+        let source = CGEventSource(stateID: .combinedSessionState)
         
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15, execute: workItem)
+        // Deshabilitar eventos locales del teclado mientras se pega para evitar interferencias
+        source?.setLocalEventsFilterDuringSuppressionState([.permitLocalMouseEvents, .permitSystemDefinedEvents],
+                                                           state: .eventSuppressionStateSuppressionInterval)
+        
+        let vCode: CGKeyCode = 0x09 // Tecla 'V'
+        let cmdFlag = CGEventFlags(rawValue: CGEventFlags.maskCommand.rawValue | 0x000008)
+        
+        guard let keyDown = CGEvent(keyboardEventSource: source, virtualKey: vCode, keyDown: true) else {
+            return
+        }
+        keyDown.flags = cmdFlag
+        
+        guard let keyUp = CGEvent(keyboardEventSource: source, virtualKey: vCode, keyDown: false) else {
+            return
+        }
+        keyUp.flags = cmdFlag
+        
+        // Publicar eventos en la sesión actual
+        keyDown.post(tap: .cgSessionEventTap)
+        keyUp.post(tap: .cgSessionEventTap)
     }
     
     /// Elimina el historial del portapapeles a través del actor de fondo (preservando favoritos por defecto).
