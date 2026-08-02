@@ -49,7 +49,9 @@ class AppDelegate: NSObject, NSApplicationDelegate {
                 defer: false
             )
             window.center()
-            window.title = "General"
+            window.title = "Ajustes"
+            window.titlebarAppearsTransparent = true
+            window.backgroundColor = .white
             window.contentViewController = hostingController
             window.isReleasedWhenClosed = false
             settingsWindow = window

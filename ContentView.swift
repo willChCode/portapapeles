@@ -52,30 +52,9 @@ public struct ContentView: View {
     public init() {}
     
     public var body: some View {
-        VStack(spacing: 0) {
-            SearchBarView(text: $viewModel.searchText, selectedTab: $viewModel.selectedTab)
-                .alert("Nueva Carpeta", isPresented: $showNewFolderAlert) {
-                    TextField("Nombre de la carpeta", text: $newFolderName)
-                    Button("Cancelar", role: .cancel) {
-                        newFolderName = ""
-                        itemForFolderAssignment = nil
-                    }
-                    Button("Crear") {
-                        let folderName = newFolderName.trimmingCharacters(in: .whitespacesAndNewlines)
-                        if !folderName.isEmpty {
-                            if let item = itemForFolderAssignment {
-                                item.folderName = folderName
-                                try? modelContext.save()
-                                itemForFolderAssignment = nil
-                            } else {
-                                viewModel.selectedFolder = folderName
-                            }
-                        }
-                        newFolderName = ""
-                    }
-                } message: {
-                    Text("Introduce el nombre para la nueva carpeta.")
-                }
+        ZStack {
+            VStack(spacing: 0) {
+                SearchBarView(text: $viewModel.searchText, selectedTab: $viewModel.selectedTab)
             
             // 1. Selector de Carpetas (Chips) sólo cuando estamos en Favoritos
             if viewModel.selectedTab == .favorites {
@@ -181,39 +160,47 @@ public struct ContentView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .padding()
             } else {
-                ScrollView {
-                    LazyVStack(spacing: 0) {
-                        ForEach(filteredItems) { item in
-                            ClipboardRowView(
-                                item: item,
-                                refreshTrigger: refreshTrigger,
-                                availableFolders: viewModel.availableFolders(allItems),
-                                onToggleFavorite: {
-                                    viewModel.toggleFavorite(item)
-                                },
-                                onSetFolder: { folder in
-                                    viewModel.setFolder(item: item, folderName: folder)
-                                },
-                                onRequestNewFolder: {
-                                    itemForFolderAssignment = item
-                                    newFolderName = ""
-                                    withAnimation(.easeInOut(duration: 0.15)) {
-                                        showNewFolderAlert = true
-                                    }
-                                },
-                                isMultiSelected: viewModel.multiSelectedItems.contains(item.id),
-                                action: {
-                                    if NSEvent.modifierFlags.contains(.command) || NSEvent.modifierFlags.contains(.shift) {
-                                        viewModel.toggleMultiSelection(for: item)
-                                    } else {
-                                        if !viewModel.multiSelectedItems.isEmpty {
-                                            viewModel.multiSelectedItems.removeAll()
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        LazyVStack(spacing: 0) {
+                            ForEach(filteredItems) { item in
+                                ClipboardRowView(
+                                    item: item,
+                                    refreshTrigger: refreshTrigger,
+                                    availableFolders: viewModel.availableFolders(allItems),
+                                    onToggleFavorite: {
+                                        viewModel.toggleFavorite(item)
+                                    },
+                                    onSetFolder: { folder in
+                                        viewModel.setFolder(item: item, folderName: folder)
+                                    },
+                                    onRequestNewFolder: {
+                                        itemForFolderAssignment = item
+                                        newFolderName = ""
+                                        withAnimation(.easeInOut(duration: 0.15)) {
+                                            showNewFolderAlert = true
                                         }
-                                        viewModel.selectItem(item)
-                                    }
-                                },
-                                hoverState: hoverState
-                            )
+                                    },
+                                    isMultiSelected: viewModel.multiSelectedItems.contains(item.id),
+                                    action: {
+                                        if NSEvent.modifierFlags.contains(.command) || NSEvent.modifierFlags.contains(.shift) {
+                                            viewModel.toggleMultiSelection(for: item)
+                                        } else {
+                                            if !viewModel.multiSelectedItems.isEmpty {
+                                                viewModel.multiSelectedItems.removeAll()
+                                            }
+                                            viewModel.selectItem(item)
+                                        }
+                                    },
+                                    hoverState: hoverState
+                                )
+                                .id(item.id)
+                            }
+                        }
+                    }
+                    .onReceive(NotificationCenter.default.publisher(for: NSPopover.willShowNotification)) { _ in
+                        if let first = filteredItems.first {
+                            proxy.scrollTo(first.id, anchor: .top)
                         }
                     }
                 }
@@ -350,6 +337,104 @@ public struct ContentView: View {
             }
         )
         .clipShape(RoundedRectangle(cornerRadius: 12))
+        
+        // --- CUSTOM MODAL NUEVA CARPETA ---
+        if showNewFolderAlert {
+            Color.black.opacity(0.4)
+                .edgesIgnoringSafeArea(.all)
+                .onTapGesture {
+                    withAnimation(.easeInOut(duration: 0.15)) {
+                        showNewFolderAlert = false
+                    }
+                }
+            
+            VStack(spacing: 0) {
+                // Cabecera: Título y texto de ayuda (estilo iOS)
+                VStack(spacing: 4) {
+                    Text("Nueva Carpeta")
+                        .font(.system(size: 15, weight: .bold))
+                        .foregroundStyle(.primary)
+                    
+                    Text("Introduce un nombre para la carpeta.")
+                        .font(.system(size: 12))
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                }
+                .padding(.top, 20)
+                .padding(.horizontal, 16)
+                
+                // Input de texto (estilo iOS)
+                TextField("Nombre", text: $newFolderName)
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 13))
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 6)
+                    .background(Color.primary.opacity(0.1))
+                    .cornerRadius(5)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 5)
+                            .stroke(Color.primary.opacity(0.15), lineWidth: 0.5)
+                    )
+                    .padding(.horizontal, 16)
+                    .padding(.top, 16)
+                    .padding(.bottom, 20)
+                
+                Divider()
+                    .opacity(0.5)
+                
+                // Botones de acción (estilo iOS)
+                HStack(spacing: 0) {
+                    Button(action: {
+                        newFolderName = ""
+                        itemForFolderAssignment = nil
+                        withAnimation(.easeInOut(duration: 0.15)) { showNewFolderAlert = false }
+                    }) {
+                        Text("Cancelar")
+                            .font(.system(size: 14, weight: .regular))
+                            .foregroundStyle(Color.accentColor)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .keyboardShortcut(.cancelAction)
+                    
+                    Divider()
+                        .opacity(0.5)
+                    
+                    Button(action: {
+                        let trimmed = newFolderName.trimmingCharacters(in: .whitespacesAndNewlines)
+                        if !trimmed.isEmpty {
+                            viewModel.createOrAssignFolder(name: trimmed, for: itemForFolderAssignment)
+                            if itemForFolderAssignment != nil {
+                                try? modelContext.save()
+                            }
+                        }
+                        newFolderName = ""
+                        itemForFolderAssignment = nil
+                        withAnimation(.easeInOut(duration: 0.15)) { showNewFolderAlert = false }
+                    }) {
+                        Text("Crear")
+                            .font(.system(size: 14, weight: .bold))
+                            .foregroundStyle(newFolderName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? Color.accentColor.opacity(0.4) : Color.accentColor)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(newFolderName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+                .frame(height: 44)
+            }
+            .background(
+                VisualEffectView(material: .popover, blendingMode: .withinWindow)
+                    .clipShape(RoundedRectangle(cornerRadius: 14))
+            )
+            .clipShape(RoundedRectangle(cornerRadius: 14))
+            .shadow(color: Color.black.opacity(0.15), radius: 20, x: 0, y: 10)
+            .frame(width: 300)
+            .transition(.scale(scale: 0.95).combined(with: .opacity))
+        }
+        } // Fin de ZStack principal
         .preferredColorScheme(appTheme == "light" ? .light : .dark)
         
         .background(
@@ -501,11 +586,19 @@ struct ClipboardRowView: View {
             // Contenido principal de la fila
             HStack(spacing: 12) {
                 if item.type == .image, let data = item.imageData, let nsImage = NSImage(data: data) {
+                    let imgW = nsImage.size.width
+                    let imgH = nsImage.size.height
+                    let maxW: CGFloat = 250
+                    let maxH: CGFloat = 60
+                    
                     Image(nsImage: nsImage)
                         .resizable()
                         .aspectRatio(contentMode: .fit)
-                        .frame(height: 50)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .frame(
+                            maxWidth: imgW > maxW ? maxW : imgW,
+                            maxHeight: imgH > maxH ? maxH : imgH,
+                            alignment: .leading
+                        )
                         .cornerRadius(4)
                 } else {
                     Text(item.content)
@@ -769,8 +862,38 @@ class CustomFloatingPanelManager: ObservableObject {
     func showPreview(for item: ClipboardItem, appTheme: String) {
         hideAll()
         activePreviewItemId = item.id
+        
+        var width: CGFloat = 500
+        var height: CGFloat = 500
+        
+        if item.type == .image, let data = item.imageData, let nsImage = NSImage(data: data) {
+            let imageSize = nsImage.size
+            let maxDimension: CGFloat = 600 // Tamaño máximo para pantallas completas
+            
+            if imageSize.width > maxDimension || imageSize.height > maxDimension {
+                if imageSize.width > imageSize.height {
+                    width = maxDimension
+                    height = (imageSize.height / imageSize.width) * maxDimension
+                } else {
+                    height = maxDimension
+                    width = (imageSize.width / imageSize.height) * maxDimension
+                }
+            } else {
+                width = imageSize.width
+                height = imageSize.height
+            }
+            
+            // Sumar el padding de la vista (14 pt de cada lado)
+            width += 28
+            height += 28
+            
+            // Tamaño mínimo para evitar recuadros muy pequeños
+            width = max(width, 200)
+            height = max(height, 200)
+        }
+        
         let hostingView = NSHostingView(rootView: FloatingPreviewView(item: item, appTheme: appTheme))
-        hostingView.frame = NSRect(x: 0, y: 0, width: 500, height: 500)
+        hostingView.frame = NSRect(x: 0, y: 0, width: width, height: height)
         let panel = createPanel(with: hostingView)
         self.previewPanel = panel
         positionAndShow(panel)
@@ -789,6 +912,7 @@ class CustomFloatingPanelManager: ObservableObject {
     func hideAll() {
         if let pPanel = previewPanel {
             self.previewPanel = nil
+            if let parent = pPanel.parent { parent.removeChildWindow(pPanel) }
             NSAnimationContext.runAnimationGroup({ context in
                 context.duration = 0.15
                 pPanel.animator().alphaValue = 0.0
@@ -799,6 +923,7 @@ class CustomFloatingPanelManager: ObservableObject {
         }
         if let fPanel = favoritesPanel {
             self.favoritesPanel = nil
+            if let parent = fPanel.parent { parent.removeChildWindow(fPanel) }
             NSAnimationContext.runAnimationGroup({ context in
                 context.duration = 0.15
                 fPanel.animator().alphaValue = 0.0
@@ -818,22 +943,34 @@ class CustomFloatingPanelManager: ObservableObject {
     
     private func positionAndShow(_ panel: NSPanel) {
         guard let popover = AppDelegate.shared?.popover, let view = popover.contentViewController?.view, let window = view.window else { return }
-        var newOrigin = NSPoint(x: window.frame.maxX + 10, y: window.frame.maxY - panel.frame.height)
-        if let screen = window.screen, newOrigin.x + panel.frame.width > screen.visibleFrame.maxX {
-            newOrigin.x = window.frame.minX - panel.frame.width - 10
+        // Se reduce el espacio horizontal a 4px (antes era 10px)
+        var newOrigin = NSPoint(x: window.frame.maxX + 4, y: window.frame.maxY - panel.frame.height)
+        if let screen = window.screen {
+            if newOrigin.x + panel.frame.width > screen.visibleFrame.maxX {
+                newOrigin.x = window.frame.minX - panel.frame.width - 4
+            }
+            if newOrigin.y < screen.visibleFrame.minY + 10 {
+                newOrigin.y = screen.visibleFrame.minY + 10
+            }
         }
-        panel.setFrameOrigin(newOrigin); panel.makeKeyAndOrderFront(nil)
+        panel.setFrameOrigin(newOrigin)
+        window.addChildWindow(panel, ordered: .above)
+        panel.makeKeyAndOrderFront(nil)
     }
 }
 
 struct FloatingPreviewView: View {
     let item: ClipboardItem
     let appTheme: String
+
     var body: some View {
         ZStack(alignment: .topTrailing) {
             VStack {
                 if item.type == .image, let data = item.imageData, let nsImage = NSImage(data: data) {
-                    Image(nsImage: nsImage).resizable().aspectRatio(contentMode: .fit).frame(maxWidth: 480, maxHeight: 480).clipShape(RoundedRectangle(cornerRadius: 8))
+                    Image(nsImage: nsImage)
+                        .resizable()
+                        .aspectRatio(contentMode: .fit)
+                        .clipShape(RoundedRectangle(cornerRadius: 8))
                 } else {
                     ScrollView { Text(item.content).font(.system(size: 13, weight: .regular, design: .monospaced)).foregroundStyle(.primary).frame(maxWidth: .infinity, alignment: .leading).padding() }.frame(maxWidth: 480, maxHeight: 480)
                 }

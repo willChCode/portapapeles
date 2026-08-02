@@ -49,6 +49,9 @@ public struct SettingsView: View {
     
     public var body: some View {
         VStack(spacing: 0) {
+            Divider()
+                .opacity(0.5)
+            
             // 1. Barra de Pestañas Superior (Limpia y con botones interactivos)
             HStack(spacing: 8) {
                 ForEach(SettingsTab.allCases) { tab in
@@ -57,16 +60,11 @@ public struct SettingsView: View {
                             selectedTab = tab
                         }
                     }) {
-                        VStack(spacing: 5) {
-                            ZStack {
-                                RoundedRectangle(cornerRadius: 8)
-                                    .fill(selectedTab == tab ? Color.accentColor.opacity(0.12) : Color.primary.opacity(0.04))
-                                    .frame(height: 38)
-                                
-                                Image(systemName: selectedTab == tab ? "\(tab.iconName).fill" : tab.iconName)
-                                    .font(.system(size: 18))
-                                    .foregroundStyle(selectedTab == tab ? Color.accentColor : Color.primary.opacity(0.6))
-                            }
+                        VStack(spacing: 2) {
+                            Image(systemName: selectedTab == tab ? "\(tab.iconName).fill" : tab.iconName)
+                                .font(.system(size: 20))
+                                .foregroundStyle(selectedTab == tab ? Color.accentColor : Color.primary.opacity(0.6))
+                                .frame(height: 28)
                             Text(tab.rawValue)
                                 .font(.system(size: 11, weight: selectedTab == tab ? .bold : .medium))
                                 .foregroundStyle(selectedTab == tab ? Color.accentColor : Color.primary.opacity(0.85))
@@ -81,10 +79,9 @@ public struct SettingsView: View {
                     .frame(width: 98)
                 }
             }
-            .padding(.top, 14)
             .padding(.bottom, 10)
             .frame(maxWidth: .infinity)
-            .background(Color.primary.opacity(0.02))
+            .padding(.top, 14)
             
             Divider()
                 .opacity(0.5)
@@ -105,10 +102,11 @@ public struct SettingsView: View {
                 }
                 .padding(.horizontal, 28)
                 .padding(.vertical, 20)
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
         .frame(width: 500, height: 460)
-        .background(VisualEffectView(material: .sidebar, blendingMode: .withinWindow))
+        .background(Color(white: 0.92))
     }
     
     // MARK: - Pestaña General
@@ -116,23 +114,20 @@ public struct SettingsView: View {
     private var generalSettingsTab: some View {
         VStack(alignment: .leading, spacing: 18) {
             // Sección 1: Inicio y Actualizaciones
-            VStack(alignment: .leading, spacing: 8) {
-                HStack {
-                    Spacer().frame(width: 110)
+            HStack(alignment: .top) {
+                Text("Inicio:")
+                    .font(.system(size: 13, weight: .regular))
+                    .frame(width: 110, alignment: .trailing)
+                
+                VStack(alignment: .leading, spacing: 8) {
                     Toggle("Abrir al iniciar sesión", isOn: $launchAtLogin)
                         .toggleStyle(.checkbox)
                         .font(.system(size: 13))
-                }
-                
-                HStack {
-                    Spacer().frame(width: 110)
+                    
                     Toggle("Buscar actualizaciones automáticamente", isOn: $autoCheckUpdates)
                         .toggleStyle(.checkbox)
                         .font(.system(size: 13))
-                }
-                
-                HStack {
-                    Spacer().frame(width: 110)
+                    
                     Button("Comprobar ahora") {
                         // Comprobar actualización
                     }
@@ -241,7 +236,7 @@ public struct SettingsView: View {
             HStack {
                 Text("Tema de la aplicación:")
                     .font(.system(size: 13))
-                    .frame(width: 140, alignment: .trailing)
+                    .frame(width: 130, alignment: .trailing)
                 
                 Picker("", selection: $appTheme) {
                     Text("Modo Oscuro").tag("dark")

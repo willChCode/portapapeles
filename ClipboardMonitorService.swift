@@ -168,7 +168,12 @@ public final class ClipboardMonitorService {
         // 1. Verificar si hay imagen
         if let image = pasteboard.readObjects(forClasses: [NSImage.self], options: nil)?.first as? NSImage,
            let tiffData = image.tiffRepresentation {
-            await modelActor?.insertAndPrune(content: "Imagen Copiada", imageData: tiffData)
+            if let bitmap = NSBitmapImageRep(data: tiffData),
+               let jpegData = bitmap.representation(using: .jpeg, properties: [.compressionFactor: 0.8]) {
+                await modelActor?.insertAndPrune(content: "Imagen Copiada", imageData: jpegData)
+            } else {
+                await modelActor?.insertAndPrune(content: "Imagen Copiada", imageData: tiffData)
+            }
             return
         }
         
