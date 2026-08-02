@@ -2,22 +2,23 @@
 import PackageDescription
 
 let package = Package(
-    name: "ClipboardManager",
+    name: "wcliply",
     platforms: [
         .macOS(.v14)
     ],
     products: [
-        .executable(name: "ClipboardManager", targets: ["ClipboardManager"])
+        .executable(name: "wcliply", targets: ["wcliply"])
     ],
     targets: [
         .executableTarget(
-            name: "ClipboardManager",
+            name: "wcliply",
             path: ".",
             exclude: [
                 "GUIDE.md",
                 "Package.swift",
                 "build_app.sh",
                 "ClipboardManager.app",
+                "wcliply.app",
                 "MyIcon.iconset",
                 "AppIcon.icns",
                 "ContentView_backup.swift",

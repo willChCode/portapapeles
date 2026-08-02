@@ -70,3 +70,6 @@ iOSInjectionProject/
 
 # Mac OS X
 .DS_Store
+
+# Compiled applications
+*.app/

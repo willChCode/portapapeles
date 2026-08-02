@@ -5,20 +5,20 @@
       "request": "launch",
       "args": [],
       "cwd": "${workspaceFolder:app mac}",
-      "name": "Debug ClipboardManager",
-      "target": "ClipboardManager",
+      "name": "Debug wcliply",
+      "target": "wcliply",
       "configuration": "debug",
-      "preLaunchTask": "swift: Build Debug ClipboardManager"
+      "preLaunchTask": "swift: Build Debug wcliply"
     },
     {
       "type": "swift",
       "request": "launch",
       "args": [],
       "cwd": "${workspaceFolder:app mac}",
-      "name": "Release ClipboardManager",
-      "target": "ClipboardManager",
+      "name": "Release wcliply",
+      "target": "wcliply",
       "configuration": "release",
-      "preLaunchTask": "swift: Build Release ClipboardManager"
+      "preLaunchTask": "swift: Build Release wcliply"
     }
   ]
 }
