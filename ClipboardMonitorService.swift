@@ -198,32 +198,51 @@ public final class ClipboardMonitorService {
         self.changeCount = pasteboard.changeCount
     }
     
+    private func isSandboxed() -> Bool {
+        return ProcessInfo.processInfo.environment["APP_SANDBOX_CONTAINER_ID"] != nil
+    }
+    
     /// Simula el pegado automático simulando el atajo Command + V del teclado.
     /// Ejecutado en el MainActor para coordinar con el cierre de la ventana flotante.
     @MainActor
     public func paste() {
-        let source = CGEventSource(stateID: .combinedSessionState)
-        
-        // Deshabilitar eventos locales del teclado mientras se pega para evitar interferencias
-        source?.setLocalEventsFilterDuringSuppressionState([.permitLocalMouseEvents, .permitSystemDefinedEvents],
-                                                           state: .eventSuppressionStateSuppressionInterval)
-        
-        let vCode: CGKeyCode = 0x09 // Tecla 'V'
-        let cmdFlag = CGEventFlags(rawValue: CGEventFlags.maskCommand.rawValue | 0x000008)
-        
-        guard let keyDown = CGEvent(keyboardEventSource: source, virtualKey: vCode, keyDown: true) else {
-            return
+        if isSandboxed() {
+            // Solución para Mac App Store (Sandbox habilitado)
+            let script = NSAppleScript(source: """
+            tell application "System Events"
+                keystroke "v" using command down
+            end tell
+            """)
+            var error: NSDictionary?
+            script?.executeAndReturnError(&error)
+            if let error = error {
+                print("⚠️ Error al pegar con AppleScript en Sandbox: \(error)")
+            }
+        } else {
+            // Solución de bajo nivel para Desarrollo Local / Distribución Directa (No Sandbox)
+            let source = CGEventSource(stateID: .combinedSessionState)
+            
+            // Deshabilitar eventos locales del teclado mientras se pega para evitar interferencias
+            source?.setLocalEventsFilterDuringSuppressionState([.permitLocalMouseEvents, .permitSystemDefinedEvents],
+                                                               state: .eventSuppressionStateSuppressionInterval)
+            
+            let vCode: CGKeyCode = 0x09 // Tecla 'V'
+            let cmdFlag = CGEventFlags(rawValue: CGEventFlags.maskCommand.rawValue | 0x000008)
+            
+            guard let keyDown = CGEvent(keyboardEventSource: source, virtualKey: vCode, keyDown: true) else {
+                return
+            }
+            keyDown.flags = cmdFlag
+            
+            guard let keyUp = CGEvent(keyboardEventSource: source, virtualKey: vCode, keyDown: false) else {
+                return
+            }
+            keyUp.flags = cmdFlag
+            
+            // Publicar eventos en la sesión actual
+            keyDown.post(tap: .cgSessionEventTap)
+            keyUp.post(tap: .cgSessionEventTap)
         }
-        keyDown.flags = cmdFlag
-        
-        guard let keyUp = CGEvent(keyboardEventSource: source, virtualKey: vCode, keyDown: false) else {
-            return
-        }
-        keyUp.flags = cmdFlag
-        
-        // Publicar eventos en la sesión actual
-        keyDown.post(tap: .cgSessionEventTap)
-        keyUp.post(tap: .cgSessionEventTap)
     }
     
     /// Elimina el historial del portapapeles a través del actor de fondo (preservando favoritos por defecto).
