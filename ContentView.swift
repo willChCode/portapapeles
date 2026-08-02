@@ -1,5 +1,6 @@
 import SwiftUI
 import SwiftData
+import Combine
 
 /// Vista contenedora visual con efecto translúcido nativo de macOS (Glassmorphism).
 class GlobalState {
