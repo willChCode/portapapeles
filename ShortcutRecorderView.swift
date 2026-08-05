@@ -3,6 +3,7 @@ import Carbon.HIToolbox
 
 struct ShortcutRecorderView: View {
     @Binding var shortcut: Shortcut?
+    var defaultShortcut: Shortcut? = nil
     @State private var isRecording = false
     private let id = UUID()
     
@@ -14,7 +15,11 @@ struct ShortcutRecorderView: View {
                 .frame(minWidth: 80, alignment: .center)
             
             Button(action: {
-                shortcut = nil
+                if let def = defaultShortcut {
+                    shortcut = def
+                } else {
+                    shortcut = nil
+                }
             }) {
                 Image(systemName: "xmark.circle.fill")
                     .font(.system(size: 13))
@@ -49,7 +54,7 @@ struct ShortcutRecorderView: View {
             }
         }
         .background(
-            ShortcutRecorderNSView(isRecording: $isRecording, shortcut: $shortcut)
+            ShortcutRecorderNSView(isRecording: $isRecording, shortcut: $shortcut, defaultShortcut: defaultShortcut)
                 .frame(width: 0, height: 0)
         )
     }
@@ -57,6 +62,7 @@ struct ShortcutRecorderView: View {
 struct ShortcutRecorderNSView: NSViewRepresentable {
     @Binding var isRecording: Bool
     @Binding var shortcut: Shortcut?
+    var defaultShortcut: Shortcut? = nil
     
     func makeNSView(context: Context) -> NSView {
         let view = KeyInterceptView()
@@ -85,9 +91,13 @@ struct ShortcutRecorderNSView: NSViewRepresentable {
                 return true
             }
             
-            // Delete clears shortcut
+            // Delete clears shortcut or resets to default
             if keyCode == kVK_Delete && modifiers.isEmpty {
-                shortcut = nil
+                if let def = defaultShortcut {
+                    shortcut = def
+                } else {
+                    shortcut = nil
+                }
                 isRecording = false
                 return true
             }

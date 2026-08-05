@@ -18,8 +18,12 @@ public struct SettingsView: View {
     @AppStorage("searchType") private var searchType: String = "Aproximada"
     
     // Comportamiento
-    @AppStorage("autoPaste") private var autoPaste: Bool = true
+    @AppStorage("autoPaste") private var autoPaste: Bool = false
     @AppStorage("pastePlain") private var pastePlain: Bool = false
+    @AppStorage("multiSelectionEnabled") private var multiSelectionEnabled: Bool = false
+    
+    @State private var showHelperModal: Bool = false
+    @State private var featureToEnable: String? = nil
     
     // Almacenamiento
     @AppStorage("maxHistoryItems") private var maxHistoryItems: Int = 50
@@ -107,6 +111,15 @@ public struct SettingsView: View {
         }
         .frame(width: 500, height: 460)
         .background(Color(white: 0.92))
+        .sheet(isPresented: $showHelperModal) {
+            HelperDownloadModalView {
+                if featureToEnable == "autoPaste" {
+                    autoPaste = true
+                } else if featureToEnable == "multiSelection" {
+                    multiSelectionEnabled = true
+                }
+            }
+        }
     }
     
     // MARK: - Pestaña General
@@ -164,9 +177,33 @@ public struct SettingsView: View {
                     .frame(width: 110, alignment: .trailing)
                 
                 VStack(alignment: .leading, spacing: 8) {
-                    Toggle("Pegar automáticamente", isOn: $autoPaste)
-                        .toggleStyle(.checkbox)
-                        .font(.system(size: 13))
+                    Toggle("Pegar automáticamente", isOn: Binding(
+                        get: { autoPaste },
+                        set: { newValue in
+                            if newValue {
+                                featureToEnable = "autoPaste"
+                                showHelperModal = true
+                            } else {
+                                autoPaste = false
+                            }
+                        }
+                    ))
+                    .toggleStyle(.checkbox)
+                    .font(.system(size: 13))
+                    
+                    Toggle("Selección Múltiple (Cmd/Shift + Clic)", isOn: Binding(
+                        get: { multiSelectionEnabled },
+                        set: { newValue in
+                            if newValue {
+                                featureToEnable = "multiSelection"
+                                showHelperModal = true
+                            } else {
+                                multiSelectionEnabled = false
+                            }
+                        }
+                    ))
+                    .toggleStyle(.checkbox)
+                    .font(.system(size: 13))
                     
                     Toggle("Pegar sin formato", isOn: $pastePlain)
                         .toggleStyle(.checkbox)
@@ -270,7 +307,7 @@ public struct SettingsView: View {
                         .frame(width: 140, alignment: .trailing)
                         .foregroundStyle(.primary)
                     
-                    ShortcutRecorderView(shortcut: $openShortcut)
+                    ShortcutRecorderView(shortcut: $openShortcut, defaultShortcut: Shortcut(keyCode: 9, modifiers: 1179648))
                         .onChange(of: openShortcut) { _, newValue in
                             if let newValue = newValue, let data = try? JSONEncoder().encode(newValue) {
                                 customOpenShortcutData = data
@@ -288,7 +325,7 @@ public struct SettingsView: View {
                         .frame(width: 140, alignment: .trailing)
                         .foregroundStyle(.primary)
                     
-                    ShortcutRecorderView(shortcut: $favoriteShortcut)
+                    ShortcutRecorderView(shortcut: $favoriteShortcut, defaultShortcut: Shortcut(keyCode: 3, modifiers: 1048576))
                         .onChange(of: favoriteShortcut) { _, newValue in
                             if let newValue = newValue, let data = try? JSONEncoder().encode(newValue) {
                                 customFavoriteShortcutData = data
@@ -306,7 +343,7 @@ public struct SettingsView: View {
                         .frame(width: 140, alignment: .trailing)
                         .foregroundStyle(.primary)
                     
-                    ShortcutRecorderView(shortcut: $previewShortcut)
+                    ShortcutRecorderView(shortcut: $previewShortcut, defaultShortcut: Shortcut(keyCode: 14, modifiers: 1048576))
                         .onChange(of: previewShortcut) { _, newValue in
                             if let newValue = newValue, let data = try? JSONEncoder().encode(newValue) {
                                 customPreviewShortcutData = data
@@ -324,7 +361,7 @@ public struct SettingsView: View {
                         .frame(width: 140, alignment: .trailing)
                         .foregroundStyle(.primary)
                     
-                    ShortcutRecorderView(shortcut: $clearShortcut)
+                    ShortcutRecorderView(shortcut: $clearShortcut, defaultShortcut: Shortcut(keyCode: 51, modifiers: 1048576))
                         .onChange(of: clearShortcut) { _, newValue in
                             if let newValue = newValue, let data = try? JSONEncoder().encode(newValue) {
                                 customClearShortcutData = data
@@ -356,5 +393,66 @@ public struct SettingsView: View {
             if let decoded = try? JSONDecoder().decode(Shortcut.self, from: customClearShortcutData) { clearShortcut = decoded }
             else { clearShortcut = Shortcut(keyCode: 51, modifiers: 1048576) } // Cmd+Backspace
         }
+    }
+}
+
+struct HelperDownloadModalView: View {
+    @Environment(\.dismiss) private var dismiss
+    
+    var onConfirm: (() -> Void)?
+    
+    var body: some View {
+        VStack(spacing: 18) {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .font(.system(size: 40))
+                .foregroundColor(.yellow)
+            
+            Text("Se requiere wCliply Helper")
+                .font(.headline)
+            
+            Text("Por las reglas de seguridad de la Mac App Store, el Auto-Pegado y la Selección Múltiple requieren una pequeña aplicación complementaria (Helper) para funcionar correctamente.")
+                .font(.system(size: 12))
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, 10)
+            
+            HStack(spacing: 16) {
+                Button("Cancelar") {
+                    dismiss()
+                }
+                .keyboardShortcut(.cancelAction)
+                .onHover { isHovered in
+                    if isHovered { NSCursor.pointingHand.push() } else { NSCursor.pop() }
+                }
+                
+                Button("Descargar Helper") {
+                    if let url = URL(string: "https://wcliply.com") {
+                        NSWorkspace.shared.open(url)
+                    }
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(.blue)
+                .onHover { isHovered in
+                    if isHovered { NSCursor.pointingHand.push() } else { NSCursor.pop() }
+                }
+            }
+            .padding(.top, 8)
+            
+            if let onConfirm = onConfirm {
+                Button("Ya tengo el Helper activo, habilitar función") {
+                    onConfirm()
+                    dismiss()
+                }
+                .font(.system(size: 11))
+                .foregroundColor(.accentColor)
+                .buttonStyle(.plain)
+                .padding(.top, 2)
+                .onHover { isHovered in
+                    if isHovered { NSCursor.pointingHand.push() } else { NSCursor.pop() }
+                }
+            }
+        }
+        .padding(25)
+        .frame(width: 360)
     }
 }

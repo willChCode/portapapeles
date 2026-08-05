@@ -4,6 +4,14 @@ import SwiftData
 // Extensión para definir nuestra notificación personalizada de atajo global.
 extension Notification.Name {
     public static let toggleClipboardWindow = Notification.Name("toggleClipboardWindow")
+    public static let clipboardWindowOpened = Notification.Name("clipboardWindowOpened")
+    public static let clipboardWindowClosed = Notification.Name("clipboardWindowClosed")
+}
+
+class FloatingPanel: NSPanel {
+    override var canBecomeKey: Bool {
+        return true
+    }
 }
 
 @main
@@ -22,9 +30,11 @@ struct ClipboardApp: App {
 class AppDelegate: NSObject, NSApplicationDelegate {
     public static private(set) var shared: AppDelegate?
     var statusItem: NSStatusItem?
-    let popover = NSPopover()
+    var mainWindow: NSPanel?
     var container: ModelContainer?
     var settingsWindow: NSWindow?
+    var eventMonitor: Any?
+    var localEventMonitor: Any?
     
     override init() {
         super.init()
@@ -32,8 +42,24 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     }
     
     public func closePopover() {
-        if popover.isShown {
-            popover.performClose(nil)
+        if let mainWindow = mainWindow, mainWindow.isVisible {
+            NotificationCenter.default.post(name: .clipboardWindowClosed, object: nil)
+            
+            NSAnimationContext.runAnimationGroup({ context in
+                context.duration = 0.15
+                mainWindow.animator().alphaValue = 0.0
+            }, completionHandler: {
+                mainWindow.orderOut(nil)
+                mainWindow.alphaValue = 1.0 // Restore for next time
+                if let monitor = self.eventMonitor {
+                    NSEvent.removeMonitor(monitor)
+                    self.eventMonitor = nil
+                }
+                if let localMonitor = self.localEventMonitor {
+                    NSEvent.removeMonitor(localMonitor)
+                    self.localEventMonitor = nil
+                }
+            })
         }
     }
     
@@ -49,6 +75,14 @@ class AppDelegate: NSObject, NSApplicationDelegate {
                 defer: false
             )
             window.center()
+            
+            // Forzar centrado manual exacto y bajarlo bastante
+            if let screen = NSScreen.main {
+                let x = screen.visibleFrame.midX - (window.frame.width / 2)
+                let y = screen.visibleFrame.midY - (window.frame.height / 2) - 100 // 100 pts por debajo del centro exacto
+                window.setFrameOrigin(NSPoint(x: x, y: y))
+            }
+            
             window.title = "Ajustes"
             window.titlebarAppearsTransparent = true
             window.backgroundColor = .white
@@ -71,7 +105,6 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         
         // Inicializar SwiftData manualmente
         do {
-            // Intentar crear el contenedor con configuración por defecto (persistente)
             let config = ModelConfiguration(isStoredInMemoryOnly: false)
             container = try ModelContainer(for: ClipboardItem.self, configurations: config)
         } catch {
@@ -86,15 +119,31 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         // Iniciar el monitoreo activo del portapapeles general
         ClipboardMonitorService.shared.startMonitoring(with: container)
         
-        // Configurar el Popover (Ventana flotante)
+        // Configurar el NSPanel (Ventana flotante principal)
         let contentView = ContentView()
             .modelContainer(container)
         
-        popover.contentViewController = NSHostingController(rootView: contentView)
-        popover.behavior = .transient // Se cierra automáticamente al hacer clic en otra parte de la pantalla
-        popover.contentSize = NSSize(width: 450, height: 550)
-        popover.appearance = NSAppearance(named: .vibrantDark) // Fuerza el efecto cristal oscuro nativo de macOS
-        popover.setValue(true, forKey: "shouldHideAnchor") // Oculta la flecha deformada
+        let hostingController = NSHostingController(rootView: contentView)
+        
+        let panel = FloatingPanel(
+            contentRect: NSRect(x: 0, y: 0, width: 450, height: 550),
+            styleMask: [.nonactivatingPanel, .borderless],
+            backing: .buffered,
+            defer: false
+        )
+        panel.isFloatingPanel = true
+        panel.level = .popUpMenu
+        panel.collectionBehavior = [.transient, .ignoresCycle]
+        panel.backgroundColor = .clear
+        panel.hasShadow = true
+        panel.contentViewController = hostingController
+        
+        // Para que el ContentView dibuje sus bordes y fondo redondeados
+        hostingController.view.wantsLayer = true
+        hostingController.view.layer?.cornerRadius = 14
+        hostingController.view.layer?.masksToBounds = true
+        
+        self.mainWindow = panel
         
         // Configurar el icono permanente en la barra de menús
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
@@ -114,6 +163,13 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         
         // Observar cambios en UserDefaults para actualizar el atajo en tiempo real
         NotificationCenter.default.addObserver(self, selector: #selector(defaultsChanged), name: UserDefaults.didChangeNotification, object: nil)
+        
+        // Observar cuando la aplicación pierde el foco (Command-Tab o clic fuera)
+        NotificationCenter.default.addObserver(self, selector: #selector(appDidResignActive), name: NSApplication.didResignActiveNotification, object: nil)
+    }
+    
+    @objc func appDidResignActive() {
+        closePopover()
     }
     
     @objc func defaultsChanged() {
@@ -130,7 +186,6 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         
         let data = UserDefaults.standard.data(forKey: "customOpenShortcut")
         
-        // Solo registrar si los datos cambiaron para evitar llamadas excesivas
         if data == lastRegisteredShortcutData && lastRegisteredShortcutData != nil {
             return
         }
@@ -140,9 +195,6 @@ class AppDelegate: NSObject, NSApplicationDelegate {
            let shortcut = try? JSONDecoder().decode(Shortcut.self, from: data) {
             keyCode = UInt32(shortcut.keyCode)
             
-            // We need to convert NSEvent.ModifierFlags to Carbon modifiers.
-            // Maccy uses MASShortcut or Carbon directly.
-            // Carbon modifiers: cmd=256, shift=512, option=2048, ctrl=4096
             var carbonModifiers: UInt32 = 0
             let flags = shortcut.eventModifiers
             if flags.contains(.command) { carbonModifiers |= 256 }
@@ -159,16 +211,47 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     }
     
     @objc func togglePopover(_ sender: AnyObject?) {
-        if popover.isShown {
-            popover.performClose(sender)
+        guard let panel = mainWindow else { return }
+        
+        let theme = UserDefaults.standard.string(forKey: "appTheme") ?? "dark"
+        panel.appearance = NSAppearance(named: theme == "light" ? .vibrantLight : .vibrantDark)
+        
+        if panel.isVisible {
+            closePopover()
         } else {
-            let theme = UserDefaults.standard.string(forKey: "appTheme") ?? "dark"
-            popover.appearance = NSAppearance(named: theme == "light" ? .vibrantLight : .vibrantDark)
+            NSApp.activate(ignoringOtherApps: true)
             
-            if let button = statusItem?.button {
-                // Intentamos darle foco al buscador sin activar completamente la app para no robar el cursor de otras apps
-                popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
-                popover.contentViewController?.view.window?.makeKey()
+            if let screen = NSScreen.screens.first(where: { NSMouseInRect(NSEvent.mouseLocation, $0.frame, false) }) ?? NSScreen.main {
+                // Usamos `frame` en lugar de `visibleFrame` para ignorar el Dock.
+                // Espaciado uniforme de 16px abajo y a la izquierda.
+                panel.setFrameOrigin(NSPoint(x: screen.frame.minX + 16, y: screen.frame.minY + 16))
+            }
+            
+            panel.alphaValue = 0.0
+            panel.makeKeyAndOrderFront(nil)
+            NSAnimationContext.runAnimationGroup({ context in
+                context.duration = 0.15
+                panel.animator().alphaValue = 1.0
+            })
+            // Hacer que se cierre automáticamente cuando hacemos clic fuera, comportándose como popover
+            panel.makeFirstResponder(panel.contentViewController?.view)
+            
+            NotificationCenter.default.post(name: .clipboardWindowOpened, object: nil)
+            
+            if eventMonitor == nil {
+                eventMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
+                    self?.closePopover()
+                }
+            }
+            
+            if localEventMonitor == nil {
+                localEventMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+                    if event.keyCode == 53 { // 53 is ESC
+                        self?.closePopover()
+                        return nil // Consume event
+                    }
+                    return event
+                }
             }
         }
     }

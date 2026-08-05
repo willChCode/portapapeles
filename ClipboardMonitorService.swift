@@ -207,17 +207,15 @@ public final class ClipboardMonitorService {
     @MainActor
     public func paste() {
         if isSandboxed() {
-            // Solución para Mac App Store (Sandbox habilitado)
-            let script = NSAppleScript(source: """
-            tell application "System Events"
-                keystroke "v" using command down
-            end tell
-            """)
-            var error: NSDictionary?
-            script?.executeAndReturnError(&error)
-            if let error = error {
-                print("⚠️ Error al pegar con AppleScript en Sandbox: \(error)")
-            }
+            // Solución para Mac App Store (Sandbox habilitado): Ping al wCliply Helper
+            print("🚀 Enviando ping al wCliply Helper para auto-pegar...")
+            let notificationName = Notification.Name("com.solutiai.wcliply.helper.paste")
+            DistributedNotificationCenter.default().postNotificationName(
+                notificationName,
+                object: nil,
+                userInfo: nil,
+                deliverImmediately: true
+            )
         } else {
             // Solución de bajo nivel para Desarrollo Local / Distribución Directa (No Sandbox)
             let source = CGEventSource(stateID: .combinedSessionState)

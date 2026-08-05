@@ -28,6 +28,13 @@ public final class ClipboardViewModel {
     /// Elementos seleccionados para pegado múltiple.
     public var multiSelectedItems: [PersistentIdentifier] = []
     
+    public func resetState() {
+        selectedTab = .history
+        selectedFolder = nil
+        searchText = ""
+        multiSelectedItems.removeAll()
+    }
+    
     public init() {}
     
     /// Filtra la lista de elementos persistidos en memoria de forma reactiva.
@@ -115,7 +122,12 @@ public final class ClipboardViewModel {
         
         // 3. Pegar automáticamente mediante simulación de eventos sintéticos si está habilitado
         if UserDefaults.standard.object(forKey: "autoPaste") == nil || UserDefaults.standard.bool(forKey: "autoPaste") {
-            ClipboardMonitorService.shared.paste()
+            // Un pequeño retraso cooperativo permite que NSApp.hide termine su animación 
+            // y que macOS devuelva el foco a la app anterior, sin bloquear el hilo principal.
+            Task {
+                try? await Task.sleep(nanoseconds: 100_000_000) // 100ms
+                ClipboardMonitorService.shared.paste()
+            }
         }
     }
     
@@ -170,7 +182,7 @@ public final class ClipboardViewModel {
     
     @MainActor
     private func pasteTextGroup(_ texts: [String], autoPaste: Bool) async {
-        let combined = texts.joined(separator: " ")
+        let combined = texts.joined(separator: "\n\n")
         let pb = NSPasteboard.general
         pb.clearContents()
         pb.setString(combined, forType: .string)
@@ -178,7 +190,7 @@ public final class ClipboardViewModel {
         
         if autoPaste {
             ClipboardMonitorService.shared.paste()
-            try? await Task.sleep(nanoseconds: 100_000_000) // 200ms para asegurar que VS Code no pierda elementos
+            try? await Task.sleep(nanoseconds: 250_000_000) // 250ms para asegurar que la app receptora procese el texto
         }
     }
     
@@ -205,7 +217,7 @@ public final class ClipboardViewModel {
         
         if autoPaste {
             ClipboardMonitorService.shared.paste()
-            try? await Task.sleep(nanoseconds: 100_000_000) // 200ms para asegurar que VS Code no pierda elementos
+            try? await Task.sleep(nanoseconds: 400_000_000) // 400ms de pausa fuerte para imágenes pesadas
         }
     }
     

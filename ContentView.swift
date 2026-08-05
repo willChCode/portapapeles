@@ -10,28 +10,13 @@ class HoverState: ObservableObject {
     @Published var previewItemId: PersistentIdentifier? = nil
     @Published var favoritesPopoverItemId: PersistentIdentifier? = nil
 }
-struct VisualEffectView: NSViewRepresentable {
-    let material: NSVisualEffectView.Material
-    let blendingMode: NSVisualEffectView.BlendingMode
-    
-    func makeNSView(context: Context) -> NSVisualEffectView {
-        let view = NSVisualEffectView()
-        view.material = material
-        view.blendingMode = blendingMode
-        view.state = .active
-        view.wantsLayer = true
-        view.layer?.cornerRadius = 12
-        view.layer?.masksToBounds = true
-        return view
-    }
-    
-    func updateNSView(_ nsView: NSVisualEffectView, context: Context) {}
-}
+
 
 public struct ContentView: View {
     @Environment(\.modelContext) private var modelContext
     @AppStorage("maxHistoryItems") private var maxHistoryItems: Int = 50
     @AppStorage("appTheme") private var appTheme: String = "dark"
+    @AppStorage("multiSelectionEnabled") private var multiSelectionEnabled: Bool = false
     
     // Consulta reactiva a la base de datos de SwiftData (ordenada por fecha descendente)
     @Query(sort: \ClipboardItem.timestamp, order: .reverse)
@@ -54,6 +39,9 @@ public struct ContentView: View {
     
     public var body: some View {
         ZStack {
+            VisualEffectView(material: .popover, blendingMode: .behindWindow, state: .active)
+                .ignoresSafeArea()
+                
             VStack(spacing: 0) {
                 SearchBarView(text: $viewModel.searchText, selectedTab: $viewModel.selectedTab)
             
@@ -136,7 +124,6 @@ public struct ContentView: View {
                 }
 
             }
-            
             Divider()
                 .opacity(0.3)
             
@@ -162,7 +149,7 @@ public struct ContentView: View {
                 .padding()
             } else {
                 ScrollViewReader { proxy in
-                    ScrollView {
+                    ScrollView(showsIndicators: true) {
                         LazyVStack(spacing: 0) {
                             ForEach(filteredItems) { item in
                                 ClipboardRowView(
@@ -184,7 +171,7 @@ public struct ContentView: View {
                                     },
                                     isMultiSelected: viewModel.multiSelectedItems.contains(item.id),
                                     action: {
-                                        if NSEvent.modifierFlags.contains(.command) || NSEvent.modifierFlags.contains(.shift) {
+                                        if multiSelectionEnabled && (NSEvent.modifierFlags.contains(.command) || NSEvent.modifierFlags.contains(.shift)) {
                                             viewModel.toggleMultiSelection(for: item)
                                         } else {
                                             if !viewModel.multiSelectedItems.isEmpty {
@@ -199,7 +186,7 @@ public struct ContentView: View {
                             }
                         }
                     }
-                    .onReceive(NotificationCenter.default.publisher(for: NSPopover.willShowNotification)) { _ in
+                    .onReceive(NotificationCenter.default.publisher(for: .clipboardWindowOpened)) { _ in
                         if let first = filteredItems.first {
                             proxy.scrollTo(first.id, anchor: .top)
                         }
@@ -328,15 +315,7 @@ public struct ContentView: View {
             .padding(.bottom, 16)
         }
         .frame(width: 450, height: 550)
-        .background(
-            Group {
-                if appTheme == "light" {
-                    Color.clear
-                } else {
-                    VisualEffectView(material: .hudWindow, blendingMode: .behindWindow)
-                }
-            }
-        )
+        .background(Color.clear)
         .clipShape(RoundedRectangle(cornerRadius: 12))
         
         // --- CUSTOM MODAL NUEVA CARPETA ---
@@ -427,7 +406,8 @@ public struct ContentView: View {
                 .frame(height: 44)
             }
             .background(
-                VisualEffectView(material: .popover, blendingMode: .withinWindow)
+                Rectangle()
+                    .fill(.regularMaterial)
                     .clipShape(RoundedRectangle(cornerRadius: 14))
             )
             .clipShape(RoundedRectangle(cornerRadius: 14))
@@ -436,6 +416,11 @@ public struct ContentView: View {
             .transition(.scale(scale: 0.95).combined(with: .opacity))
         }
         } // Fin de ZStack principal
+        .onReceive(NotificationCenter.default.publisher(for: .clipboardWindowOpened)) { _ in
+            DispatchQueue.main.async {
+                viewModel.resetState()
+            }
+        }
         .preferredColorScheme(appTheme == "light" ? .light : .dark)
         
         .background(
@@ -463,8 +448,8 @@ public struct ContentView: View {
                 await ClipboardMonitorService.shared.clearHistory(preserveFavorites: false)
             }
         }
-        .onReceive(NotificationCenter.default.publisher(for: NSPopover.willCloseNotification)) { _ in
-            CustomFloatingPanelManager.shared.hideAll()
+        .onReceive(NotificationCenter.default.publisher(for: .clipboardWindowClosed)) { _ in
+            CustomFloatingPanelManager.shared.hideAllImmediately()
         }
         .onReceive(NotificationCenter.default.publisher(for: NSNotification.Name("DeleteItem"))) { notification in
             if let itemId = notification.object as? PersistentIdentifier {
@@ -481,6 +466,7 @@ public struct ContentView: View {
 struct SearchBarView: View {
     @Binding var text: String
     @Binding var selectedTab: ClipboardViewModel.ViewTab
+    @FocusState private var isFocused: Bool
     
     var body: some View {
         HStack(spacing: 12) {
@@ -488,10 +474,18 @@ struct SearchBarView: View {
                 .font(.system(size: 18, weight: .medium))
                 .foregroundStyle(.primary.opacity(0.5))
             
-            TextField(selectedTab == .history ? "Buscar en el historial..." : "Buscar en favoritos...", text: $text)
-                .textFieldStyle(.plain)
-                .font(.system(size: 18, weight: .regular))
-                .foregroundStyle(.primary)
+            ZStack(alignment: .leading) {
+                if text.isEmpty {
+                    Text(selectedTab == .history ? "Buscar en el historial..." : "Buscar en favoritos...")
+                        .font(.system(size: 18, weight: .regular))
+                        .foregroundStyle(Color.primary.opacity(0.4))
+                }
+                TextField("", text: $text)
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 18, weight: .regular))
+                    .foregroundStyle(.primary)
+                    .focused($isFocused)
+            }
             
             if !text.isEmpty {
                 Button(action: { 
@@ -563,6 +557,11 @@ struct SearchBarView: View {
         .padding(.horizontal, 16)
         .padding(.top, 16)
         .padding(.bottom, 12)
+        .onReceive(NotificationCenter.default.publisher(for: .clipboardWindowOpened)) { _ in
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
+                isFocused = true
+            }
+        }
     }
 }
 
@@ -640,7 +639,13 @@ struct ClipboardRowView: View {
             HStack(spacing: 7) {
                 // Icono del ojo (Outline blanco sin fondo)
                 if isHovered {
-                    Button(action: { CustomFloatingPanelManager.shared.showPreview(for: item, appTheme: appTheme) }) {
+                    Button(action: {
+                        if CustomFloatingPanelManager.shared.activePreviewItemId == item.id {
+                            CustomFloatingPanelManager.shared.hideAll()
+                        } else {
+                            CustomFloatingPanelManager.shared.showPreview(for: item, appTheme: appTheme)
+                        }
+                    }) {
                         Image(systemName: "eye")
                             .font(.system(size: 13, weight: .semibold))
                             .foregroundStyle(.primary)
@@ -891,9 +896,32 @@ class CustomFloatingPanelManager: ObservableObject {
             // Tamaño mínimo para evitar recuadros muy pequeños
             width = max(width, 200)
             height = max(height, 200)
+        } else {
+            let lines = item.content.components(separatedBy: .newlines)
+            let longestLine = lines.max(by: { $1.count > $0.count })?.count ?? 0
+            let estimatedWidth = CGFloat(longestLine) * 7.5 + 40
+            width = min(480, max(260, estimatedWidth))
+            
+            // Allow the view to calculate its own height up to 480
+            let rootView = FloatingPreviewView(item: item, appTheme: appTheme)
+                .frame(width: width) // We don't constrain height here yet
+            
+            let hostingView = NSHostingView(rootView: rootView)
+            hostingView.sizingOptions = [.intrinsicContentSize]
+            hostingView.layout() // Force layout to get fitting size
+            
+            height = min(480, hostingView.fittingSize.height)
+            hostingView.frame = NSRect(x: 0, y: 0, width: width, height: height)
+            
+            let panel = createPanel(with: hostingView)
+            self.previewPanel = panel
+            positionAndShow(panel)
+            return
         }
         
-        let hostingView = NSHostingView(rootView: FloatingPreviewView(item: item, appTheme: appTheme))
+        let rootView = FloatingPreviewView(item: item, appTheme: appTheme)
+            .frame(width: width, height: height)
+        let hostingView = NSHostingView(rootView: rootView)
         hostingView.frame = NSRect(x: 0, y: 0, width: width, height: height)
         let panel = createPanel(with: hostingView)
         self.previewPanel = panel
@@ -903,7 +931,9 @@ class CustomFloatingPanelManager: ObservableObject {
     func showFavorites(for item: ClipboardItem, appTheme: String, onToggleFavorite: @escaping () -> Void, onSetFolder: @escaping (String) -> Void, onRequestNewFolder: @escaping () -> Void, availableFolders: [String]) {
         hideAll()
         activeFavoritesItemId = item.id
-        let hostingView = NSHostingView(rootView: FloatingFavoritesView(item: item, appTheme: appTheme, onToggleFavorite: onToggleFavorite, onSetFolder: onSetFolder, onRequestNewFolder: onRequestNewFolder, availableFolders: availableFolders))
+        let rootView = FloatingFavoritesView(item: item, appTheme: appTheme, onToggleFavorite: onToggleFavorite, onSetFolder: onSetFolder, onRequestNewFolder: onRequestNewFolder, availableFolders: availableFolders)
+            .frame(width: 280, height: 260)
+        let hostingView = NSHostingView(rootView: rootView)
         hostingView.frame = NSRect(x: 0, y: 0, width: 280, height: 260)
         let panel = createPanel(with: hostingView)
         self.favoritesPanel = panel
@@ -913,6 +943,7 @@ class CustomFloatingPanelManager: ObservableObject {
     func hideAll() {
         if let pPanel = previewPanel {
             self.previewPanel = nil
+            self.activePreviewItemId = nil
             if let parent = pPanel.parent { parent.removeChildWindow(pPanel) }
             NSAnimationContext.runAnimationGroup({ context in
                 context.duration = 0.15
@@ -920,10 +951,10 @@ class CustomFloatingPanelManager: ObservableObject {
             }, completionHandler: {
                 pPanel.close()
             })
-            DispatchQueue.main.async { self.activePreviewItemId = nil }
         }
         if let fPanel = favoritesPanel {
             self.favoritesPanel = nil
+            self.activeFavoritesItemId = nil
             if let parent = fPanel.parent { parent.removeChildWindow(fPanel) }
             NSAnimationContext.runAnimationGroup({ context in
                 context.duration = 0.15
@@ -931,32 +962,52 @@ class CustomFloatingPanelManager: ObservableObject {
             }, completionHandler: {
                 fPanel.close()
             })
-            DispatchQueue.main.async { self.activeFavoritesItemId = nil }
         }
     }
     
-    private func createPanel(with view: NSView) -> NSPanel {
-        let panel = NSPanel(contentRect: view.bounds, styleMask: [.nonactivatingPanel, .borderless], backing: .buffered, defer: false)
+    func hideAllImmediately() {
+        if let pPanel = previewPanel {
+            pPanel.alphaValue = 0.0
+            pPanel.orderOut(nil)
+            self.previewPanel = nil
+            self.activePreviewItemId = nil
+            if let parent = pPanel.parent { parent.removeChildWindow(pPanel) }
+            pPanel.close()
+        }
+        if let fPanel = favoritesPanel {
+            fPanel.alphaValue = 0.0
+            fPanel.orderOut(nil)
+            self.favoritesPanel = nil
+            self.activeFavoritesItemId = nil
+            if let parent = fPanel.parent { parent.removeChildWindow(fPanel) }
+            fPanel.close()
+        }
+    }
+    
+    private func createPanel(with view: NSView) -> FloatingPanel {
+        let panel = FloatingPanel(contentRect: view.bounds, styleMask: [.nonactivatingPanel, .borderless], backing: .buffered, defer: false)
         panel.isFloatingPanel = true; panel.level = .popUpMenu; panel.collectionBehavior = [.transient, .ignoresCycle]
         panel.backgroundColor = .clear; panel.hasShadow = true; panel.contentView = view
         return panel
     }
     
     private func positionAndShow(_ panel: NSPanel) {
-        guard let popover = AppDelegate.shared?.popover, let view = popover.contentViewController?.view, let window = view.window else { return }
-        // Se reduce el espacio horizontal a 4px (antes era 10px)
-        var newOrigin = NSPoint(x: window.frame.maxX + 4, y: window.frame.maxY - panel.frame.height)
+        guard let window = AppDelegate.shared?.mainWindow else { return }
+        // Espaciado horizontal uniforme de 16px y alineado por arriba (maxY)
+        var newOrigin = NSPoint(x: window.frame.maxX + 16, y: window.frame.maxY - panel.frame.height)
         if let screen = window.screen {
+            // Si no cabe a la derecha, poner a la izquierda
             if newOrigin.x + panel.frame.width > screen.visibleFrame.maxX {
-                newOrigin.x = window.frame.minX - panel.frame.width - 4
+                newOrigin.x = window.frame.minX - panel.frame.width - 16
             }
-            if newOrigin.y < screen.visibleFrame.minY + 10 {
-                newOrigin.y = screen.visibleFrame.minY + 10
+            // Si se sale por abajo de la pantalla, subirlo un poco
+            if newOrigin.y < screen.visibleFrame.minY + 16 {
+                newOrigin.y = screen.visibleFrame.minY + 16
             }
         }
         panel.setFrameOrigin(newOrigin)
         window.addChildWindow(panel, ordered: .above)
-        panel.makeKeyAndOrderFront(nil)
+        panel.orderFront(nil)
     }
 }
 
@@ -973,9 +1024,14 @@ struct FloatingPreviewView: View {
                         .aspectRatio(contentMode: .fit)
                         .clipShape(RoundedRectangle(cornerRadius: 8))
                 } else {
-                    ScrollView { Text(item.content).font(.system(size: 13, weight: .regular, design: .monospaced)).foregroundStyle(.primary).frame(maxWidth: .infinity, alignment: .leading).padding() }.frame(maxWidth: 480, maxHeight: 480)
+                    ScrollView { 
+                        Text(item.content)
+                            .font(.system(size: 13, weight: .regular, design: .monospaced))
+                            .foregroundStyle(.primary)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
                 }
-            }.padding(14).background(Group { if appTheme == "light" { Color.white } else { VisualEffectView(material: .hudWindow, blendingMode: .behindWindow) } }.clipShape(RoundedRectangle(cornerRadius: 12))).preferredColorScheme(appTheme == "light" ? .light : .dark)
+            }.padding(14).background(Group { if appTheme == "light" { Color.white } else { Rectangle().fill(.regularMaterial) } }.clipShape(RoundedRectangle(cornerRadius: 12))).preferredColorScheme(appTheme == "light" ? .light : .dark)
         }
     }
 }
@@ -989,20 +1045,42 @@ struct FloatingFavoritesView: View {
             Button(action: { onToggleFavorite(); CustomFloatingPanelManager.shared.hideAll() }) { HStack(spacing: 8) { Image(systemName: item.isFavorite ? "star.slash.fill" : "star.fill"); Text(item.isFavorite ? "Quitar de Favoritos" : "Marcar como Favorito") }.foregroundStyle(item.isFavorite ? Color.red : Color.primary) }.buttonStyle(.plain)
             Divider().opacity(0.6)
             Text("Mover a Carpeta").font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary)
-            VStack(spacing: 5) {
-                ForEach(["WhatsApp", "Ventas", "General"] + availableFolders.filter { $0 != "WhatsApp" && $0 != "Ventas" && $0 != "General" }, id: \.self) { folderName in
-                    Button(action: { if !item.isFavorite { onToggleFavorite() }; onSetFolder(folderName); CustomFloatingPanelManager.shared.hideAll() }) {
-                        HStack(spacing: 8) {
-                            Image(systemName: folderName == "WhatsApp" ? "message.fill" : (folderName == "Ventas" ? "dollarsign.circle.fill" : "folder.fill")).foregroundStyle(item.folderName == folderName ? Color.accentColor : Color.primary.opacity(0.6))
-                            Text(folderName).font(.system(size: 12, weight: item.folderName == folderName ? .bold : .medium)).foregroundStyle(.primary)
-                            Spacer()
-                            if item.folderName == folderName { Image(systemName: "checkmark").font(.system(size: 11, weight: .bold)).foregroundStyle(Color.accentColor) }
-                        }.padding(.horizontal, 10).padding(.vertical, 6).background(RoundedRectangle(cornerRadius: 8).fill(item.folderName == folderName ? Color.accentColor.opacity(0.15) : Color.primary.opacity(0.06)))
-                    }.buttonStyle(.plain)
+            ScrollView(showsIndicators: false) {
+                VStack(spacing: 5) {
+                    ForEach(["WhatsApp", "Ventas", "General"] + availableFolders.filter { $0 != "WhatsApp" && $0 != "Ventas" && $0 != "General" }, id: \.self) { folderName in
+                        Button(action: { if !item.isFavorite { onToggleFavorite() }; onSetFolder(folderName); CustomFloatingPanelManager.shared.hideAll() }) {
+                            HStack(spacing: 8) {
+                                Image(systemName: folderName == "WhatsApp" ? "message.fill" : (folderName == "Ventas" ? "dollarsign.circle.fill" : "folder.fill")).foregroundStyle(item.folderName == folderName ? Color.accentColor : Color.primary.opacity(0.6))
+                                Text(folderName).font(.system(size: 12, weight: item.folderName == folderName ? .bold : .medium)).foregroundStyle(.primary)
+                                Spacer()
+                                if item.folderName == folderName { Image(systemName: "checkmark").font(.system(size: 11, weight: .bold)).foregroundStyle(Color.accentColor) }
+                            }.padding(.horizontal, 10).padding(.vertical, 6).background(RoundedRectangle(cornerRadius: 8).fill(item.folderName == folderName ? Color.accentColor.opacity(0.15) : Color.primary.opacity(0.06)))
+                        }.buttonStyle(.plain)
+                    }
                 }
             }
             Divider().opacity(0.6)
             Button(action: { CustomFloatingPanelManager.shared.hideAll(); onRequestNewFolder() }) { HStack(spacing: 8) { Image(systemName: "plus.circle.fill"); Text("Nueva Carpeta...") }.foregroundStyle(Color.accentColor) }.buttonStyle(.plain)
-        }.padding(14).frame(width: 280).background(Group { if appTheme == "light" { Color.white } else { VisualEffectView(material: .hudWindow, blendingMode: .behindWindow) } }.clipShape(RoundedRectangle(cornerRadius: 12))).preferredColorScheme(appTheme == "light" ? .light : .dark)
+        }.padding(14).frame(width: 280).background(Group { if appTheme == "light" { Color.white } else { Rectangle().fill(.regularMaterial) } }.clipShape(RoundedRectangle(cornerRadius: 12))).preferredColorScheme(appTheme == "light" ? .light : .dark)
+    }
+}
+
+struct VisualEffectView: NSViewRepresentable {
+    var material: NSVisualEffectView.Material
+    var blendingMode: NSVisualEffectView.BlendingMode
+    var state: NSVisualEffectView.State = .active
+    
+    func makeNSView(context: Context) -> NSVisualEffectView {
+        let view = NSVisualEffectView()
+        view.material = material
+        view.blendingMode = blendingMode
+        view.state = state
+        return view
+    }
+    
+    func updateNSView(_ nsView: NSVisualEffectView, context: Context) {
+        nsView.material = material
+        nsView.blendingMode = blendingMode
+        nsView.state = state
     }
 }
